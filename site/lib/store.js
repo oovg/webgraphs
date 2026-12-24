@@ -1,5 +1,6 @@
 // Where the explorer keeps its data.
-// On Vercel: a Blob store (graph.json plus one tiny file per added site under seeds/).
+// On Vercel: a connected Blob store (graph.json plus one tiny file per added site under seeds/).
+// Connecting a store sets BLOB_STORE_ID (signed in with Vercel's OIDC token) or BLOB_READ_WRITE_TOKEN.
 // Locally, or with WEBGRAPHS_STORE=local: files in .data/.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -13,7 +14,11 @@ const seedHome = pathname => {
 };
 
 export function store() {
-  return process.env.BLOB_READ_WRITE_TOKEN && process.env.WEBGRAPHS_STORE !== 'local' ? blobStore() : localStore();
+  const hasBlob = Boolean(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
+  if (process.env.WEBGRAPHS_STORE === 'local') return localStore();
+  if (hasBlob) return blobStore();
+  if (process.env.VERCEL) throw new Error('No Blob store is connected. In Vercel, open Storage, create a Blob store and connect it to this project, then redeploy.');
+  return localStore();
 }
 
 function blobStore() {

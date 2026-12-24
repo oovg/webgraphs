@@ -355,19 +355,23 @@ new ResizeObserver(resize).observe(canvas);
 
 async function load() {
   const note = $('note');
-  try {
-    const res = await fetch('/api/graph');
-    if (!res.ok) throw new Error();
+  let res = null;
+  try { res = await fetch('/api/graph'); } catch {}
+  if (res && res.ok) {
     graph = await res.json();
     if (!graph.sites.length) {
       note.className = 'note';
       note.textContent = 'The map is empty so far. Add the first site with the form.';
       note.hidden = false;
     }
-  } catch {
-    // No server here (a local file or a preview): show made-up example sites instead.
+  } else if (!res || res.status === 404) {
+    // No server here (a local file or a static preview): show made-up example sites instead.
     graph = await (await fetch('/assets/demo-graph.json')).json();
     mode = 'demo';
+  } else {
+    note.className = 'note';
+    note.textContent = 'The explorer’s server isn’t answering properly yet. If you run this site, check its function logs on Vercel.';
+    note.hidden = false;
   }
   build();
   renderSite('');

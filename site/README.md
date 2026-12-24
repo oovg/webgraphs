@@ -23,8 +23,8 @@ It runs on Vercel's free (Hobby) plan: static pages, three small functions, and 
 ## Deploy on Vercel
 
 1. **Import the repository** at vercel.com/new and set the project's **Root Directory** to `site`. Leave the framework preset as "Other" with no build command; `vercel.json` sets the rest.
-2. **Create a Blob store.** In the project, open Storage, create a Blob store with **public** access, and connect it to the project. That sets `BLOB_READ_WRITE_TOKEN` for you.
-3. **Turn on the crawl.** Under Settings, then Environment Variables, add `CRON_SECRET` set to a long random string, for example from `openssl rand -hex 32`. Vercel sends it to the crawl, and the crawl refuses any request without it.
+2. **Create a Blob store.** In the project, open Storage and create a Blob store. Choose **Public** access (it can't be changed later) and a region near you, then connect it to the project. Connecting sets `BLOB_STORE_ID`, and Vercel signs the functions in automatically, so you don't need a read-write token.
+3. **Turn on the crawl.** Under Settings, then Environment Variables, add `CRON_SECRET` for Production, set to a long random string of letters and numbers, for example from `openssl rand -hex 32`. Vercel sends it to the crawl, and the crawl refuses any request without it. Each deployment keeps the value it was built with, so redeploy after setting or changing it.
 4. **Add your domain** under Settings, then Domains, and redeploy.
 5. **Seed the graph.** Add a few sites with the explorer's form. They appear at once and the crawl follows their links from there. To run the crawl straight away:
    ```sh
@@ -35,6 +35,7 @@ Optional settings:
 
 - `SITE_URL`: your site's address, used in the crawler's User-Agent (`WebgraphsExplorer/0.1 (+https://yourdomain/explorer)`). It defaults to the project's production domain.
 - `BLOB_ACCESS`: set to `private` if you created a private Blob store. `/api/graph` still serves the graph publicly.
+- The crawl only runs on the production deployment, not on previews.
 
 ## Run it locally
 
