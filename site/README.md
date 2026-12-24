@@ -18,6 +18,8 @@ It runs on Vercel's free (Hobby) plan: static pages, four small functions, and a
 | Path | What it is |
 |---|---|
 | `public/` | The pages, styles and scripts. Fonts and d3 are bundled, so visitors' browsers never contact a third party. |
+| `public/assets/logo.svg`, `mark.svg` | The logomark: three sites that all list each other (a neighbourhood) and dashed one-way links to a site with no webgraph.txt yet. `logo.svg` is one colour, link blue; `mark.svg` is white on a link-blue tile and serves as the favicon. |
+| `public/og.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `site.webmanifest` | The link-preview image (1200×630) and home-screen icons. |
 | `public/template/webgraph.txt` | The template people download from the map and the about page. The spec links to it too. |
 | `public/assets/explorer.js`, `map.css` | The map. |
 | `public/assets/about.js`, `about.css` | The about page and its playground, which uses the same protocol rules as the map. |

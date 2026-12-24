@@ -1,3 +1,5 @@
+<img src="site/public/assets/mark.svg" alt="" width="64" height="64">
+
 # Webgraphs
 
 **Peer-to-peer curation for the open web. A webring without the ring.**

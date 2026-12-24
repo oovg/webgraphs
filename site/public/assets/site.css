@@ -61,7 +61,9 @@ button,input{font:inherit;color:inherit}
 .mute{color:var(--mute)}
 
 /* The wordmark and the bracketed links read like the list syntax of a webgraph.txt. */
-.mark{font-stretch:112.5%;font-weight:800;font-size:15px;letter-spacing:-.03em;color:var(--ink);text-decoration:none}
+.mark{display:inline-flex;align-items:center;gap:10px;font-stretch:112.5%;font-weight:800;font-size:15px;letter-spacing:-.03em;color:var(--ink);text-decoration:none}
+.mark .logo{width:22px;height:22px;flex:none;color:var(--signal)}
+.mark:hover .logo{color:var(--ink)}
 .mark:hover{color:var(--ink)}
 .br{display:inline-flex;align-items:center;min-height:32px;padding:0 2px;color:var(--ink);text-decoration:none;background:none;border:0;cursor:pointer;white-space:nowrap}
 .br::before{content:"[";color:var(--faint);margin-right:.35em}
