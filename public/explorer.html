@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Webgraphs explorer</title>
+<meta name="description" content="A map of every site that publishes a webgraph.txt. Walk it nearby or further, or add your own site.">
+<link rel="icon" href="/assets/orb.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/site.css">
+<style>
+@media(min-width:901px){html,body{height:100%}body{display:flex;flex-direction:column}}
+.app{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 400px;min-height:0}
+.map{position:relative;background:var(--blue);min-height:420px;overflow:hidden}
+.map canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
+.map canvas.point{cursor:pointer}
+.hud{position:absolute;left:16px;right:16px;top:16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;pointer-events:none}
+.hud>*{pointer-events:auto}
+.find{width:min(300px,100%);min-height:44px;padding:0 18px;border-radius:999px;border:1px solid #8f96a8;font:16px var(--text);color:#0b0f2e;background:linear-gradient(#ffffff,#eef0f5)}
+.chip{color:var(--on-blue);font-size:15px;padding:6px 0}
+.note{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100% - 32px));background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:18px 20px;text-align:center}
+.note.banner{top:auto;bottom:72px;transform:translateX(-50%);padding:10px 16px;font-size:15px}
+.legend{position:absolute;left:16px;bottom:16px;display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--on-blue);font-size:14px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.zoom{position:absolute;right:16px;bottom:16px;display:flex;gap:6px}
+.zoom .btn{min-width:44px;padding:0 12px;font-size:17px}
+.panel{border-left:1px solid var(--line);overflow:auto;padding:22px 22px 28px;display:flex;flex-direction:column;gap:28px;background:var(--paper)}
+.panel h2{font-size:28px}
+.panel h3{font-size:18px;margin:18px 0 8px}
+.panel .url{display:inline-block;margin-top:6px;color:var(--orange-ink);overflow-wrap:anywhere}
+.panel .about{margin-top:10px}
+.facts{margin-top:10px;font-size:15px;color:var(--mute)}
+.swatch{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:6px}
+.walk{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.said{margin-top:10px;font-size:15px;color:var(--mute);min-height:1.6em}
+.links{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.links li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:2px 6px;font-size:15px}
+.links .g{color:var(--mute);text-align:center}
+.links li.m .g{color:var(--orange-ink)}
+.links .why{grid-column:2;color:var(--mute)}
+.lk{all:unset;cursor:pointer;color:var(--ink);text-decoration:underline;text-underline-offset:3px;font-weight:600}
+.lk:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+.add label{display:block;font-size:15px;margin:12px 0 6px}
+.row{display:flex;gap:8px}
+.row input{flex:1;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;font:16px var(--text);background:var(--card);color:var(--ink)}
+.msg{margin-top:10px;font-size:15px;min-height:1.6em}
+.msg.bad{color:light-dark(#b00020,#ff8a9a)}
+.msg.good{color:light-dark(#2f6b00,#9be35a)}
+.fine{font-size:14px;color:var(--mute);margin-top:12px}
+.fine+.fine{margin-top:8px}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}.map{height:62svh}.panel{border-left:0;border-top:1px solid var(--line);overflow:visible}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="mark" href="/"><img src="/assets/orb.svg" alt="" width="28" height="28">webgraphs</a>
+    <nav aria-label="Site">
+      <a href="/">Home</a>
+      <a href="/spec">Spec</a>
+      <a href="/explorer" aria-current="page">Explorer</a>
+    </nav>
+  </div>
+</header>
+
+<main class="app">
+  <section class="map" aria-label="Map of the webgraph">
+    <canvas id="map" aria-hidden="true"></canvas>
+    <div class="hud">
+      <input class="find" id="find" list="sites" placeholder="Find a site" aria-label="Find a site" autocomplete="off">
+      <datalist id="sites"></datalist>
+      <span class="chip" id="stats">Loading the graph…</span>
+    </div>
+    <div class="note" id="note" hidden></div>
+    <div class="legend" aria-hidden="true">
+      <span><svg width="30" height="8"><line x1="0" y1="4" x2="30" y2="4" stroke="#fff" stroke-width="3"/></svg>mutual</span>
+      <span><svg width="30" height="8"><line x1="0" y1="4" x2="30" y2="4" stroke="#fff" stroke-width="1.5" stroke-dasharray="5 4"/></svg>one-way</span>
+    </div>
+    <div class="zoom">
+      <button class="btn small" id="zoom-in" type="button" aria-label="Zoom in">+</button>
+      <button class="btn small" id="zoom-out" type="button" aria-label="Zoom out">−</button>
+      <button class="btn small" id="zoom-fit" type="button">Fit</button>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <section id="site" aria-live="polite">
+      <h2>Explore the webgraph</h2>
+      <p class="about">Each orb is a site that publishes a webgraph.txt. Solid lines are mutual links and dashed lines are one-way. Colours are neighbourhoods: groups of sites that list each other.</p>
+      <div class="walk"><button class="btn" type="button" id="random">Start somewhere random</button></div>
+    </section>
+
+    <section class="add">
+      <h2>Add your site</h2>
+      <form id="add" novalidate>
+        <label for="url">Your site's address</label>
+        <div class="row">
+          <input id="url" name="url" type="text" inputmode="url" autocomplete="url" placeholder="https://yoursite.example/" required>
+          <button class="btn go" type="submit" id="add-go">Add</button>
+        </div>
+        <p class="msg" id="add-msg" aria-live="polite"></p>
+      </form>
+      <p class="fine">The explorer reads the webgraph.txt at your address, and the files of the sites it links to. Only sites that publish their own file appear on the map.</p>
+      <p class="fine">It keeps the address and the list, nothing about you. Delete your file and your site leaves the map at the next daily crawl. To keep just this explorer out, block WebgraphsExplorer in your robots.txt.</p>
+    </section>
+
+    <section>
+      <h3>Open data</h3>
+      <p class="fine">This is one explorer among many. It re-reads every site once a day, and the whole graph is free to <a href="/api/graph">download as JSON</a> and build on.</p>
+    </section>
+  </aside>
+</main>
+
+<script src="/assets/d3.min.js"></script>
+<script type="module" src="/assets/explorer.js"></script>
+</body>
+</html>

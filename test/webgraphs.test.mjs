@@ -1,0 +1,188 @@
+// npm test: protocol rules, safe fetching, the crawler and the functions, against fake sites on local ports.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { homeOf, keyOf, fileOf, parseList, analyse } from '../public/assets/webgraph.js';
+import { parseRobots, robotsAllow, resetRobots } from '../lib/net.js';
+import { readSite, crawl } from '../lib/crawl.js';
+
+process.env.WEBGRAPHS_STORE = 'local';
+process.env.WEBGRAPHS_DATA_DIR = await mkdtemp(path.join(tmpdir(), 'webgraphs-'));
+
+// ---- fake sites -------------------------------------------------------------
+const servers = [];
+const sites = {};          // name -> { port, files: { path: [status, type, body] } }
+const url = name => `http://127.0.0.1:${sites[name].port}/`;
+const list = (title, ...links) => `# ${title}\n> About ${title}.\n\n` + links.map(n => `- [${n}](${url(n)}): reason for ${n}\n`).join('');
+
+async function site(name) {
+  const entry = { files: {} };
+  const server = http.createServer((req, res) => {
+    const file = entry.files[req.url];
+    if (!file) { res.writeHead(404, { 'content-type': 'text/plain' }).end('nope'); return; }
+    const [status, type, body, delay = 0] = typeof file === 'function' ? file() : file;
+    setTimeout(() => {
+      res.writeHead(status, { 'content-type': type, ...(status >= 300 && status < 400 ? { location: body } : {}) });
+      res.end(status >= 300 && status < 400 ? '' : body);
+    }, delay);
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  entry.port = server.address().port;
+  sites[name] = entry;
+  servers.push(server);
+}
+const serve = (name, filePath, status, type, body, delay) => { sites[name].files[filePath] = [status, type, body, delay]; };
+
+before(async () => {
+  for (const n of ['moss', 'fern', 'kiln', 'pond', 'soft', 'shy', 'slow', 'moved', 'empty', 'tape']) await site(n);
+  process.env.ALLOW_PRIVATE_HOSTS = '1';
+  serve('moss', '/webgraph.txt', 200, 'text/plain', list('Moss', 'fern', 'kiln', 'pond', 'soft', 'tape'));
+  serve('fern', '/webgraph.txt', 200, 'text/plain', list('Fern', 'moss', 'kiln'));
+  serve('kiln', '/webgraph.txt', 200, 'text/plain', list('Kiln', 'moss', 'fern'));
+  // pond has no file at all (404)
+  serve('soft', '/webgraph.txt', 200, 'text/html', '<html>every path is a page</html>');
+  serve('shy', '/robots.txt', 200, 'text/plain', 'User-agent: *\nAllow: /\n\nUser-agent: WebgraphsExplorer\nDisallow: /webgraph.txt\n');
+  serve('shy', '/webgraph.txt', 200, 'text/plain', list('Shy', 'moss'));
+  serve('slow', '/webgraph.txt', 200, 'text/plain', list('Slow', 'moss'), 8000);
+  serve('moved', '/webgraph.txt', 301, 'text/plain', url('fern') + 'webgraph.txt');
+  serve('empty', '/webgraph.txt', 200, 'text/plain', '# Empty\n> Nothing yet.\n');
+  serve('tape', '/webgraph.txt', 200, 'text/plain', list('Tape', 'fern'));
+});
+after(() => servers.forEach(s => s.close()));
+
+// ---- protocol -----------------------------------------------------------------
+test('addresses and keys', () => {
+  assert.equal(homeOf('moss.example'), 'https://moss.example/');
+  assert.equal(homeOf('http://host.example/~moss?x=1#y'), 'http://host.example/~moss/');
+  assert.equal(keyOf('https://www.Moss.example/'), 'moss.example');
+  assert.equal(keyOf('http://host.example/~moss'), 'host.example/~moss');
+  assert.equal(fileOf('https://host.example/~moss'), 'https://host.example/~moss/webgraph.txt');
+  assert.throws(() => homeOf('javascript:alert(1)'));
+});
+
+test('parsing a list', () => {
+  const text = '# Moss\r\n> Slow essays.\r\nBuckets: 2\r\n\r\n- [Fern](https://fern.example/): soil\r\n* [Kiln](https://kiln.example) the reason\r\n'
+    + '- [Fern again](https://www.fern.example/): dup\r\n- [Me](https://moss.example/): self\r\n- [Bad](javascript:alert(1))\r\nprose [inline](https://x.example/)\r\n';
+  const parsed = parseList(text, 'https://moss.example/');
+  assert.equal(parsed.name, 'Moss');
+  assert.equal(parsed.about, 'Slow essays.');
+  assert.equal(parsed.buckets, 2);
+  assert.deepEqual(parsed.links.map(l => [l.key, l.why]), [['fern.example', 'soil'], ['kiln.example', 'the reason']]);
+});
+
+test('neighbourhoods come from mutual triangles', () => {
+  const s = (key, ...links) => ({ key, links: links.map(k => ({ key: k })) });
+  const a = analyse([s('a', 'b', 'c'), s('b', 'a', 'c'), s('c', 'a', 'b', 'd'), s('d', 'c', 'e'), s('e', 'd')]);
+  assert.equal(a.hoods.length, 1);
+  assert.deepEqual([...a.hoods[0]].sort(), ['a', 'b', 'c']);
+  assert.ok(a.isMutual('c', 'd'));
+  assert.equal(a.hood.has('d'), false, 'a lone mutual pair is a bridge, not a neighbourhood');
+  assert.ok(a.weight('a', 'b') > a.weight('c', 'd'), 'shared neighbours add weight');
+});
+
+test('robots.txt', () => {
+  const rules = parseRobots('User-agent: *\nDisallow: /private\n\nUser-agent: WebgraphsExplorer\nDisallow: /\nAllow: /webgraph.txt\n');
+  assert.equal(robotsAllow(rules, '/webgraph.txt'), true, 'longest match wins');
+  assert.equal(robotsAllow(rules, '/notes/'), false);
+  assert.equal(robotsAllow(parseRobots('User-agent: *\nDisallow: /private\n'), '/webgraph.txt'), true);
+  assert.equal(robotsAllow(parseRobots('User-agent: *\nDisallow:\n'), '/webgraph.txt'), true);
+});
+
+// ---- reading sites ----------------------------------------------------------------
+test('reading sites', async () => {
+  resetRobots();
+  const r = async n => (await readSite(url(n))).status;
+  assert.equal(await r('moss'), 'ok');
+  assert.equal(await r('pond'), 'gone', 'no file');
+  assert.equal(await r('soft'), 'gone', 'an HTML page is not a list');
+  assert.equal(await r('shy'), 'blocked', 'robots.txt is respected');
+  assert.equal(await r('empty'), 'empty');
+  const moved = await readSite(url('moved'));
+  assert.equal(moved.status, 'ok', 'redirects are followed');
+  assert.equal(moved.record.key, keyOf(url('moved')), 'the site keeps its own address');
+  const t = Date.now();
+  assert.equal(await r('slow'), 'error');
+  assert.ok(Date.now() - t < 7500, 'slow sites time out');
+});
+
+test('private addresses are refused', async () => {
+  delete process.env.ALLOW_PRIVATE_HOSTS;
+  try {
+    for (const address of [url('moss'), 'http://localhost/', 'http://169.254.169.254/', 'http://[::1]/', 'http://10.0.0.5/']) {
+      assert.equal((await readSite(address)).status, 'private', address);
+    }
+  } finally {
+    process.env.ALLOW_PRIVATE_HOSTS = '1';
+  }
+});
+
+// ---- crawling --------------------------------------------------------------------
+test('crawl discovers, drops and keeps', async () => {
+  resetRobots();
+  const old = new Date(Date.now() - 3600_000).toISOString();
+  const previous = { sites: [
+    { key: keyOf(url('slow')), url: url('slow'), name: 'Slow', about: '', links: [], seen: old },
+    { key: keyOf(url('pond')), url: url('pond'), name: 'Pond', about: '', links: [], seen: old }
+  ] };
+  const { graph, dropped, stats } = await crawl({ seeds: [url('moss')], previous, deadline: Date.now() + 30_000 });
+  const keys = graph.sites.map(s => s.name).sort();
+  assert.deepEqual(keys, ['Fern', 'Kiln', 'Moss', 'Slow', 'Tape'], 'fern, kiln and tape found through links; slow kept from last time');
+  assert.ok(dropped.has(keyOf(url('pond'))), 'a removed file drops the site');
+  assert.ok(dropped.has(keyOf(url('soft'))));
+  assert.equal(stats.kept, 1);
+});
+
+// ---- the functions ------------------------------------------------------------------
+const post = async (handler, body, ip = '1.2.3.4') => handler.fetch(new Request('http://x/api/add', {
+  method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify(body)
+}));
+
+test('adding a site', async () => {
+  resetRobots();
+  const add = (await import('../api/add.js')).default;
+  let res = await post(add, { url: url('fern') });
+  let data = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(data));
+  assert.equal(data.isNew, true);
+  assert.equal(data.mutual, 2, 'fern ⇄ moss and fern ⇄ kiln');
+  assert.deepEqual(data.neighbours.map(n => n.name).sort(), ['Kiln', 'Moss']);
+
+  res = await post(add, { url: url('fern') });
+  assert.equal((await res.json()).isNew, false, 'adding again refreshes it');
+
+  res = await post(add, { url: url('pond') });
+  data = await res.json();
+  assert.equal(res.status, 422);
+  assert.match(data.error, /no webgraph\.txt/);
+
+  res = await post(add, { url: 'not a url at all %%%' });
+  assert.equal(res.status, 400);
+
+  for (let i = 0; i < 6; i++) await post(add, { url: 'x' }, '9.9.9.9');
+  assert.equal((await post(add, { url: 'x' }, '9.9.9.9')).status, 429, 'rate limited');
+
+  const graph = await (await (await import('../api/graph.js')).default.fetch(new Request('http://x/api/graph'))).json();
+  assert.deepEqual(graph.sites.map(s => s.name).sort(), ['Fern', 'Kiln', 'Moss']);
+});
+
+test('the daily crawl', async () => {
+  const run = (await import('../api/crawl.js')).default;
+  delete process.env.CRON_SECRET;
+  assert.equal((await run.fetch(new Request('http://x/api/crawl'))).status, 500, 'off until CRON_SECRET is set');
+  process.env.CRON_SECRET = 'test-secret';
+  assert.equal((await run.fetch(new Request('http://x/api/crawl'))).status, 401);
+
+  // fern removes its file: it should leave the graph and the seed list.
+  serve('fern', '/webgraph.txt', 404, 'text/plain', 'gone');
+  const res = await run.fetch(new Request('http://x/api/crawl', { headers: { authorization: 'Bearer test-secret' } }));
+  const data = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(data));
+  const { store } = await import('../lib/store.js');
+  const graph = await store().getGraph();
+  assert.equal(graph.sites.some(s => s.name === 'Fern'), false);
+  assert.ok(graph.sites.some(s => s.name === 'Moss'));
+  assert.deepEqual(await store().listSeeds(), []);
+});

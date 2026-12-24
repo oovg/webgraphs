@@ -1,0 +1,17 @@
+{
+  "name": "webgraphs-site",
+  "private": true,
+  "type": "module",
+  "description": "The Webgraphs website: a home page about the protocol and an explorer for the graph.",
+  "scripts": {
+    "dev": "node dev/server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@vercel/blob": "^3.0.1"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "CC0-1.0"
+}
