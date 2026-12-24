@@ -23,7 +23,7 @@ const problem = {
   invalid: () => "That doesn't look like a web address.",
   private: () => "That address points to a private network, so the explorer won't read it.",
   blocked: () => `That site's robots.txt asks ${AGENT} not to read its webgraph.txt.`,
-  gone: home => `There's no webgraph.txt at ${home}webgraph.txt yet.`,
+  gone: home => `There's no webgraph.txt at ${home}webgraph.txt yet. If your site uses a builder like Next.js, the file goes in its public folder; see the spec for others.`,
   empty: () => 'That webgraph.txt has no links yet. Add at least one, then try again.',
   error: () => "Couldn't reach that site just now. Check the address and try again."
 };

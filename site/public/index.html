@@ -136,11 +136,11 @@
     <div>
       <h2>Join in three steps</h2>
       <ol class="steps">
-        <li><h3>Write your list</h3><p>Save a file called <code>webgraph.txt</code> at your site's address, so it lives at <code>yoursite.example/webgraph.txt</code>. List the sites you'd send people to, with a reason for each.</p></li>
+        <li><h3>Write your list</h3><p>Start from the <a href="/template/webgraph.txt" download="webgraph.txt">template</a> and list the sites you'd send people to, with a reason for each. Publish it at your site's address, so it lives at <code>yoursite.example/webgraph.txt</code>. Using a builder like Next.js? <a href="/spec#if-your-site-uses-a-builder">Here's which folder it goes in</a>.</p></li>
         <li><h3>Make it readable</h3><p>Serve it with the header <code>Access-Control-Allow-Origin: *</code> so pages on other sites can check whether you link back. GitHub Pages and Cloudflare Pages already do.</p></li>
         <li><h3>Ask for links back</h3><p>Tell the people you listed. Once they list you too, your links are mutual. Then add your site to the explorer.</p></li>
       </ol>
-      <a class="btn" href="/spec">Read the full spec</a>
+      <div class="cta"><a class="btn go" href="/template/webgraph.txt" download="webgraph.txt">Download the template</a><a class="btn" href="/spec">Read the full spec</a></div>
     </div>
     <div class="file">
       <div class="bar"><span>yoursite.example/webgraph.txt</span></div>
@@ -165,7 +165,7 @@ Part of a webgraph: https://webgraphs.example/</pre>
   <div class="wrap cta-band">
     <div>
       <h2>See the whole graph</h2>
-      <p class="mute" id="live">The explorer maps every site that publishes a webgraph.txt. Walk it from any site, or add your own.</p>
+      <p class="mute" id="live">The explorer maps every site that publishes a webgraph.txt, and every site they link to. Walk it from any site, or add your own.</p>
     </div>
     <a class="btn go" href="/explorer">Open the explorer</a>
   </div>

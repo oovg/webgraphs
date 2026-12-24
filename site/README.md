@@ -12,8 +12,9 @@ It runs on Vercel's free (Hobby) plan: static pages, three small functions, and 
 | Path | What it is |
 |---|---|
 | `public/` | The pages, styles and scripts. Fonts and d3 are bundled, so visitors' browsers never contact a third party. |
+| `public/template/webgraph.txt` | The template people download from the home page and the explorer. The spec links to it too. |
 | `public/assets/webgraph.js` | The protocol rules (addresses, parsing, mutual links, neighbourhoods, weights), shared by the pages and the server. |
-| `api/graph.js` | `GET /api/graph`: the whole graph as JSON, cached at the edge for 30 minutes and open to anyone (CORS `*`). |
+| `api/graph.js` | `GET /api/graph`: the whole graph as JSON, cached at the edge for 10 minutes and open to anyone (CORS `*`). |
 | `api/add.js` | `POST /api/add` with `{"url": "..."}`: reads that site's `webgraph.txt` and its neighbours' files straight away, and adds them. |
 | `api/crawl.js` | `GET /api/crawl`: the daily crawl. It refreshes every site, finds new ones through their links, and drops sites whose file is gone. |
 | `lib/` | Safe fetching, `robots.txt`, the crawler and storage. |
@@ -50,7 +51,7 @@ To test against sites on your own machine, start the preview with `ALLOW_PRIVATE
 
 ## How it treats people's sites
 
-- **Only sites that publish their own `webgraph.txt` appear.** A site that someone links to but that has no file is shown only as a count on the linking site's panel.
+- **Every link is shown.** A site listed in someone's file appears as a hollow dot, with the names and reasons its curators gave, even if it has no `webgraph.txt` of its own. Only sites with their own file can have mutual links or join a neighbourhood.
 - **It stores the address and the list,** nothing about the person who submitted it.
 - **Leaving is automatic.** When a site's file disappears, the next crawl drops the site and its links. A site that's briefly unreachable keeps its last list for up to a week.
 - **The crawler is polite.** It names itself as `WebgraphsExplorer` and respects `robots.txt`. It waits at most 6 seconds for a file and reads at most 1 MB.
@@ -59,7 +60,7 @@ To test against sites on your own machine, start the preview with `ALLOW_PRIVATE
 
 ## Staying within the free plan
 
-- **Reading the graph** costs one Blob read at most every 30 minutes, because the edge cache serves everyone else.
+- **Reading the graph** costs one Blob read at most every 10 minutes per edge region, because the edge cache serves everyone else. Whoever has just added a site gets a fresh copy for 15 minutes.
 - **Adding a site** costs 2 Blob writes, and **the daily crawl** about 2. Hobby includes 2,000 writes a month, so on the order of 900 additions a month.
 - **The crawl** runs once a day, which is the most often Hobby allows, and Vercel picks a time within the scheduled hour. It reads up to 5,000 sites in 4 minutes. Sites it doesn't reach in time keep their last list until the next run.
 - Vercel's Hobby plan is for personal, non-commercial use.

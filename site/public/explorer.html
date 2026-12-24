@@ -37,6 +37,7 @@
 .links .g{color:var(--mute);text-align:center}
 .links li.m .g{color:var(--orange-ink)}
 .links .why{grid-column:2;color:var(--mute)}
+.tag{font-size:13px;color:var(--mute);white-space:nowrap}
 .lk{all:unset;cursor:pointer;color:var(--ink);text-decoration:underline;text-underline-offset:3px;font-weight:600}
 .lk:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
 .add label{display:block;font-size:15px;margin:12px 0 6px}
@@ -75,6 +76,7 @@
     <div class="legend" aria-hidden="true">
       <span><svg width="30" height="8"><line x1="0" y1="4" x2="30" y2="4" stroke="#fff" stroke-width="3"/></svg>mutual</span>
       <span><svg width="30" height="8"><line x1="0" y1="4" x2="30" y2="4" stroke="#fff" stroke-width="1.5" stroke-dasharray="5 4"/></svg>one-way</span>
+      <span><svg width="12" height="12"><circle cx="6" cy="6" r="4.5" fill="#ffffff24" stroke="#fff" stroke-width="1.5"/></svg>no webgraph.txt yet</span>
     </div>
     <div class="zoom">
       <button class="btn small" id="zoom-in" type="button" aria-label="Zoom in">+</button>
@@ -86,7 +88,7 @@
   <aside class="panel">
     <section id="site" aria-live="polite">
       <h2>Explore the webgraph</h2>
-      <p class="about">Each orb is a site that publishes a webgraph.txt. Solid lines are mutual links and dashed lines are one-way. Colours are neighbourhoods: groups of sites that list each other.</p>
+      <p class="about">Each orb is a site that publishes a webgraph.txt, and each hollow dot is a site they link to that doesn’t have one yet. Solid lines are mutual links and dashed lines are one-way. Colours are neighbourhoods: groups of sites that list each other.</p>
       <div class="walk"><button class="btn" type="button" id="random">Start somewhere random</button></div>
     </section>
 
@@ -100,7 +102,8 @@
         </div>
         <p class="msg" id="add-msg" aria-live="polite"></p>
       </form>
-      <p class="fine">The explorer reads the webgraph.txt at your address, and the files of the sites it links to. Only sites that publish their own file appear on the map.</p>
+      <p class="fine">The explorer reads the webgraph.txt at your address, and the files of the sites it links to. Every site you list appears on the map: as an orb if it has a webgraph.txt of its own, or as a hollow dot until it does.</p>
+      <p class="fine">No file yet? <a href="/template/webgraph.txt" download="webgraph.txt">Download the template</a>, fill it in, and publish it at your site's address. Using a builder like Next.js? <a href="/spec#if-your-site-uses-a-builder">Here's which folder it goes in</a>.</p>
       <p class="fine">It keeps the address and the list, nothing about you. Delete your file and your site leaves the map at the next daily crawl. To keep just this explorer out, block WebgraphsExplorer in your robots.txt.</p>
     </section>
 

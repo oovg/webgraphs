@@ -1,0 +1,7 @@
+# Your site's name
+> One line about what your site is.
+
+- [A site you vouch for](https://a-site-you-love.example/): why you'd send people there, in one line
+- [Another site](https://another-site.example/): what makes it worth a visit
+
+Part of a webgraph: https://github.com/oovg/webgraphs

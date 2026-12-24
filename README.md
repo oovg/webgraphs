@@ -53,7 +53,7 @@ Nobody declares a neighbourhood. Neighbourhoods appear on their own wherever sit
 
 ### 1. Write your list
 
-Create a file named `webgraph.txt`:
+Create a file named `webgraph.txt`. Start from [the template](site/public/template/webgraph.txt), or copy this example:
 
 ```markdown
 # Moss
@@ -72,6 +72,21 @@ Publish it at your site's address, followed by `webgraph.txt`:
 |---|---|
 | `https://moss.example/` | `https://moss.example/webgraph.txt` |
 | `https://host.example/~moss/` | `https://host.example/~moss/webgraph.txt` |
+
+#### If your site uses a builder
+
+Put the file in the folder your builder copies to the site unchanged. Anything elsewhere, such as `src/`, is treated as code and never published.
+
+| Builder | Put `webgraph.txt` in |
+|---|---|
+| Plain HTML | the same folder as your home page's `index.html` |
+| Next.js, Astro, Vite, Nuxt, Remix | `public/`, at the top of the project beside `package.json`, even if your code lives in `src/` |
+| Hugo, Gatsby, SvelteKit, Docusaurus | `static/` |
+| Jekyll | the site's top folder. Files without front matter are copied as they are. |
+| Eleventy | the top folder, plus `eleventyConfig.addPassthroughCopy("webgraph.txt")` in your Eleventy config |
+| WordPress | the site's top folder on the server (the one holding `wp-config.php`), uploaded by SFTP or your host's file manager |
+
+To check, open `https://yoursite.example/webgraph.txt` in a browser. You should see the plain text of your list. If you see your site's "page not found" page or its home page instead, the file isn't being published yet.
 
 **The format.** Every line written as `- [Name](https://address/): why` is a link. Everything else is ignored, so you can write whatever you like around your links. The `#` title and `>` description are optional; readers use them to show who you are. The last line is optional too, but it's how a curious visitor who opens your file finds out how to join.
 
@@ -97,6 +112,18 @@ Access-Control-Allow-Origin: *
 It's safe: the file is public anyway, and the header only lets other pages read it.
 
 - **GitHub Pages and Cloudflare Pages** already send it. Nothing to do.
+- **Vercel,** including Next.js sites hosted there: add this to `vercel.json` at the top of your project, or add the `headers` entry to the one you have:
+  ```json
+  { "headers": [{ "source": "/webgraph.txt", "headers": [{ "key": "Access-Control-Allow-Origin", "value": "*" }] }] }
+  ```
+- **Next.js on other hosts:** send it from `next.config.js` (with `export default` instead of `module.exports` in `next.config.mjs`). This doesn't work with `output: "export"`; set the header at your host instead.
+  ```js
+  module.exports = {
+    async headers() {
+      return [{ source: '/webgraph.txt', headers: [{ key: 'Access-Control-Allow-Origin', value: '*' }] }];
+    }
+  };
+  ```
 - **Netlify:** add a file named `_headers` to your published folder:
   ```
   /webgraph.txt
@@ -235,7 +262,7 @@ A link bar in a browser can only read files that send the header from step 2. Wh
 If someone asks you to add their site to a webgraph:
 
 1. Ask which sites to list and why, in a sentence each. Don't choose for them, and don't fill the list from bookmarks, follows or browsing history.
-2. Write `webgraph.txt` as described above and publish it at their site's address.
+2. Write `webgraph.txt` from [the template](site/public/template/webgraph.txt) and publish it at their site's address. If the site uses a builder, put the file in the folder from [If your site uses a builder](#if-your-site-uses-a-builder), then open its address to confirm it shows as plain text.
 3. Set the header for their host, then check it with `curl -sI`.
 4. If they want a link bar, build one from [Building a reader](#building-a-reader) into their site itself, not loaded from somewhere else.
 5. Fetch the files of the sites they listed, tell them which already list them back, and suggest they ask the rest.
