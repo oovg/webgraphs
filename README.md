@@ -63,7 +63,7 @@ Create a file named `webgraph.txt`. Start from [the template](site/public/templa
 - [Kiln](https://kiln.example/): the reason I took up pottery
 - [Reed](https://reed.example/): the best newsletter about rivers
 
-Part of a webgraph: https://webgraphs.example/
+Part of a webgraph: https://webgraphs.net/
 ```
 
 **The format.** Every line written as `- [Name](https://address/): why` is a link. Everything else is ignored, so you can write whatever you like around your links. The `#` title and `>` description are optional; readers use them to show who you are. The last line is optional too, but it's how a curious visitor who opens your file finds out how to join.
@@ -107,7 +107,7 @@ To check, open `https://yoursite.example/webgraph.txt` in a browser. You should 
 
 ### 3. Ask for links back
 
-Your links count from the moment you publish, but they're one-way until the other sites list you too. Tell the people you listed. Then add your site to an explorer, such as [the Webgraphs explorer](https://webgraphs.vercel.app/explorer), so people can find it. That's the whole joining process.
+Your links count from the moment you publish, but they're one-way until the other sites list you too. Tell the people you listed. Then add your site to an explorer, such as [the Webgraphs explorer](https://webgraphs.net/explorer), so people can find it. That's the whole joining process.
 
 ### Optional: let link bars on other sites check your list
 

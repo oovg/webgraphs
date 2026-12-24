@@ -29,12 +29,12 @@ It runs on Vercel's free (Hobby) plan: static pages, three small functions, and 
 4. **Add your domain** under Settings, then Domains, and redeploy.
 5. **Seed the graph.** Add a few sites with the explorer's form. They appear at once and the crawl follows their links from there. To run the crawl straight away:
    ```sh
-   curl -H "Authorization: Bearer $CRON_SECRET" https://yourdomain/api/crawl
+   curl -H "Authorization: Bearer $CRON_SECRET" https://webgraphs.net/api/crawl
    ```
 
 Optional settings:
 
-- `SITE_URL`: your site's address, used in the crawler's User-Agent (`WebgraphsExplorer/0.1 (+https://yourdomain/explorer)`). It defaults to the project's production domain.
+- `SITE_URL`: your site's address, used in the crawler's User-Agent (`WebgraphsExplorer/0.1 (+https://webgraphs.net/explorer)`). It defaults to the project's production domain.
 - `BLOB_ACCESS`: set to `private` if you created a private Blob store. `/api/graph` still serves the graph publicly.
 - The crawl only runs on the production deployment, not on previews.
 
