@@ -10,7 +10,7 @@ const $ = id => document.getElementById(id);
 let graph = { generated: null, sites: [] };
 let A = analyse([]);
 let nodes = [], edges = [], byKey = new Map();
-let selected = null, hovered = null, trail = [];
+let selected = null, hovered = null, dragging = null, trail = [];
 let guests = new Map();
 let mode = 'live';
 let transform = d3.zoomIdentity;
@@ -68,13 +68,42 @@ function sprite(colour, r) {
 }
 
 // ---- the simulation -------------------------------------------------------------------
-// Sites without a file of their own sit close to the sites that list them.
+// Mutual links are short and strong, so neighbourhoods hold together; one-way links are long
+// and loose, so they stretch between neighbourhoods as bridges. Sites without a file of their
+// own sit close to the sites that list them.
+
+// Pulls each site gently toward the middle of its neighbourhood.
+function clusters(strength) {
+  let list = [];
+  const force = alpha => {
+    const middle = new Map();
+    for (const n of list) {
+      if (n.hood == null) continue;
+      const m = middle.get(n.hood) || { x: 0, y: 0, k: 0 };
+      m.x += n.x; m.y += n.y; m.k++;
+      middle.set(n.hood, m);
+    }
+    for (const n of list) {
+      const m = n.hood == null ? null : middle.get(n.hood);
+      if (!m || m.k < 2 || n.fx != null) continue;
+      n.vx += (m.x / m.k - n.x) * strength * alpha;
+      n.vy += (m.y / m.k - n.y) * strength * alpha;
+    }
+  };
+  force.initialize = nodes => { list = nodes; };
+  return force;
+}
+
 const sim = d3.forceSimulation()
-  .force('link', d3.forceLink().id(d => d.key).distance(l => (l.mutual ? 46 : l.guest ? 34 : 130)).strength(l => (l.mutual ? 0.5 : l.guest ? 0.4 : 0.03)))
-  .force('charge', d3.forceManyBody().strength(d => (d.guest ? -45 : -150)).distanceMax(700))
-  .force('collide', d3.forceCollide(d => d.r + 7))
-  .force('x', d3.forceX(0).strength(0.035))
-  .force('y', d3.forceY(0).strength(0.035))
+  .velocityDecay(0.35)
+  .force('link', d3.forceLink().id(d => d.key)
+    .distance(l => (l.mutual ? 40 : l.guest ? 30 : 170))
+    .strength(l => (l.mutual ? 0.7 : l.guest ? 0.5 : 0.02)))
+  .force('charge', d3.forceManyBody().strength(d => (d.guest ? -35 : -220)).distanceMax(800))
+  .force('collide', d3.forceCollide(d => d.r + 6).strength(0.9))
+  .force('hoods', clusters(0.12))
+  .force('x', d3.forceX(0).strength(0.04))
+  .force('y', d3.forceY(0).strength(0.04))
   .on('tick', draw);
 
 function build() {
@@ -95,6 +124,7 @@ function build() {
     const n = old.get(site.key) || { key: site.key };
     n.site = site;
     n.guest = Boolean(site.guest);
+    n.hood = A.hood.has(site.key) ? A.hood.get(site.key) : null;
     n.r = r;
     if (n.x == null) {
       const near = nearKeys.map(k => made.get(k) || old.get(k)).find(m => m && m.x != null);
@@ -150,13 +180,15 @@ function draw() {
   ctx.clearRect(0, 0, W, H);
   ctx.translate(transform.x, transform.y);
   ctx.scale(k, k);
-  const focus = selected ? new Set([selected.key, ...outOf(selected.key), ...intoOf(selected.key)]) : null;
+  // Whatever the pointer is over lights up, otherwise the selected site: its links and neighbours.
+  const lead = hovered || selected;
+  const focus = lead ? new Set([lead.key, ...outOf(lead.key), ...intoOf(lead.key)]) : null;
 
   for (const e of edges) {
     const a = e.source, b = e.target;
     if (a.x == null || b.x == null) continue;
-    const lit = selected && (a === selected || b === selected);
-    ctx.globalAlpha = selected ? (lit ? 1 : 0.1) : e.mutual ? 0.55 : 0.32;
+    const lit = lead && (a === lead || b === lead);
+    ctx.globalAlpha = lead ? (lit ? 1 : 0.1) : e.mutual ? 0.55 : 0.32;
     ctx.strokeStyle = lit && e.mutual ? '#ff8a45' : '#ffffff';
     ctx.lineWidth = (e.mutual ? (lit ? 3.5 : 2) : lit ? 1.8 : 1.1) / Math.sqrt(k);
     ctx.setLineDash(e.mutual ? [] : [5 / k, 4 / k]);
@@ -195,6 +227,14 @@ function draw() {
     const s = sprite(colourOf(n.key), n.r);
     ctx.drawImage(s.c, n.x - s.size / 2, n.y - s.size / 2, s.size, s.size);
   }
+  if (hovered && hovered !== selected) {
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2 / k;
+    ctx.beginPath();
+    ctx.arc(hovered.x, hovered.y, hovered.r + 5 / k, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   if (selected) {
     ctx.globalAlpha = 1;
     ctx.strokeStyle = '#ff5c0a';
@@ -229,24 +269,68 @@ function draw() {
 }
 const rank = (n, focus) => (n === selected ? 4 : n === hovered ? 3 : focus && focus.has(n.key) ? 2 : n.guest ? 0 : 1);
 
-// ---- pan, zoom, pick ------------------------------------------------------------------
+// ---- pan, zoom, drag, pick ---------------------------------------------------------------
+// Dragging a site moves it, and the graph reacts and settles when it's let go.
+// Dragging open space pans the map. A click without a drag selects, or resets on open space.
 const zoom = d3.zoom().scaleExtent([0.15, 6]).on('zoom', e => { transform = e.transform; draw(); });
-d3.select(canvas).call(zoom).on('dblclick.zoom', null);
 
-function nodeAt(event) {
-  const rect = canvas.getBoundingClientRect();
-  const [x, y] = transform.invert([event.clientX - rect.left, event.clientY - rect.top]);
+function nodeAtPoint(px, py) {
+  const [x, y] = transform.invert([px, py]);
   let best = null, bestD = Infinity;
   for (const n of nodes) {
+    if (n.x == null) continue;
     const d = Math.hypot(n.x - x, n.y - y);
     if (d < n.r + 8 / transform.k && d < bestD) { best = n; bestD = d; }
   }
   return best;
 }
-canvas.addEventListener('click', e => { const n = nodeAt(e); if (n) select(n, { push: true }); else hideCard(); });
+function nodeAt(event) {
+  const rect = canvas.getBoundingClientRect();
+  return nodeAtPoint(event.clientX - rect.left, event.clientY - rect.top);
+}
+
+const drag = d3.drag()
+  .container(canvas)
+  .subject(event => {
+    const n = nodeAtPoint(event.x, event.y);
+    if (!n) return null;
+    const [x, y] = transform.apply([n.x, n.y]);
+    return { n, x, y };
+  })
+  .on('start', event => {
+    const n = event.subject.n;
+    dragging = hovered = n;
+    canvas.classList.add('dragging');
+    n.fx = n.x; n.fy = n.y;
+    if (!reduce) sim.alphaTarget(0.25).restart();
+  })
+  .on('drag', event => {
+    const n = event.subject.n;
+    [n.fx, n.fy] = transform.invert([event.x, event.y]);
+    if (reduce) { n.x = n.fx; n.y = n.fy; draw(); }
+  })
+  .on('end', event => {
+    const n = event.subject.n;
+    n.fx = n.fy = null;
+    dragging = null;
+    canvas.classList.remove('dragging');
+    if (!reduce) sim.alphaTarget(0);
+    draw();
+  });
+// The drag goes on first, so grabbing a site doesn't also pan the map.
+d3.select(canvas).call(drag).call(zoom).on('dblclick.zoom', null);
+
+canvas.addEventListener('click', e => { const n = nodeAt(e); if (n) select(n, { push: true }); else reset(); });
 canvas.addEventListener('pointermove', e => {
+  if (dragging) return;
   const n = nodeAt(e);
   if (n !== hovered) { hovered = n; canvas.classList.toggle('point', Boolean(n)); draw(); }
+});
+canvas.addEventListener('pointerleave', () => {
+  if (dragging || !hovered) return;
+  hovered = null;
+  canvas.classList.remove('point');
+  draw();
 });
 
 const glide = (sel, fn) => (reduce ? fn(sel) : fn(sel.transition().duration(650)));
@@ -439,7 +523,18 @@ function renderCard(n, p) {
   ].filter(Boolean));
   $('card').hidden = false;
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('card').hidden) hideCard(); });
+// Escape closes the card first, then clears the selection.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || e.target.closest?.('input')) return;
+  if (!$('card').hidden) hideCard();
+  else if (selected) reset();
+});
+
+// Clicking open space clears everything clicked so far, and leaves the view where it is.
+function reset() {
+  trail = [];
+  select(null);
+}
 
 function back() {
   const k = trail.pop();
