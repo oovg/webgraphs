@@ -1,5 +1,5 @@
 /* Webgraphs protocol helpers, shared by the pages and the server functions.
-   The rules are in the spec: https://webgraphs.example/ */
+   The rules are in the spec: https://github.com/oovg/webgraphs */
 
 export const MAX_LINKS = 5000;
 

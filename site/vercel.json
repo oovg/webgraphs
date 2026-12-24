@@ -10,7 +10,7 @@
     { "path": "/api/crawl", "schedule": "17 10 * * *" }
   ],
   "redirects": [
-    { "source": "/spec", "destination": "https://github.com/YOUR-GITHUB-NAME/webgraphs", "permanent": false }
+    { "source": "/spec", "destination": "https://github.com/oovg/webgraphs", "permanent": false }
   ],
   "headers": [
     { "source": "/webgraph.txt", "headers": [{ "key": "Access-Control-Allow-Origin", "value": "*" }] }
