@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>About webgraphs</title>
+<meta name="description" content="Webgraphs bring back peer-to-peer curation: each site publishes a short list of sites it vouches for, and the lists join into one map with no one in charge.">
+<meta name="theme-color" content="#02031a">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('webgraphs-theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark')}catch(e){}</script>
+<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="preload" href="/assets/fonts/martian-mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<link rel="stylesheet" href="/assets/about.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="mark" href="/">webgraphs</a>
+  <nav aria-label="Site">
+    <a class="br" href="/">map</a>
+    <a class="br" href="/about" aria-current="page">about</a>
+    <a class="br" href="/spec">spec</a>
+    <button class="br" type="button" id="theme">light</button>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <h1 class="wide">Before search, we found the web through each other.</h1>
+    <p class="lede">Webgraphs bring that back, with no one in charge. Each site publishes a short list of sites it vouches for, with a reason for each, and the lists join up into one map that anyone can walk.</p>
+    <p class="acts"><a class="btn go" href="/">open the map</a><a class="btn" href="/spec">read the spec</a></p>
+  </section>
+
+  <section class="history" aria-labelledby="h-history">
+    <h2 class="wide" id="h-history">Where it comes from</h2>
+    <p class="intro">Webrings got the important part right: people choosing people. What held them back was the ringleader.</p>
+    <ol class="years">
+      <li><span class="when wide">1994</span><h3>EUROPa</h3><p>Denis Howe starts a ring of pages at Imperial College in London. Each page links to the next one, and every owner edits their link by hand to let a new page in.</p></li>
+      <li><span class="when wide">1995</span><h3>WebRing</h3><p>Sage Weil, still in high school, moves rings onto a central server. Joining takes a minute, but every ring now depends on that server and on whoever owns it. The company is sold two years later, and its rings go with it.</p></li>
+      <li><span class="when wide">2002</span><h3>Blogrolls</h3><p>Bloggers keep lists of each other's blogs in their sidebars. The habit is older than the name, which settles around 2002. Each list is one person's taste, and following them is how readers find new writers.</p></li>
+      <li><span class="when wide">2010s</span><h3>Feeds</h3><p>Finding things moves to search rankings and platform feeds. Lists made by people give way to lists made by ranking systems.</p></li>
+      <li class="now"><span class="when wide">Now</span><h3>Webgraphs</h3><p>A list instead of a ring, and a file instead of a server. Each site keeps its own <code>webgraph.txt</code>, every link comes with a reason, and links that go both ways mark trust. Anyone can read the whole map: people, explorers and agents.</p></li>
+    </ol>
+  </section>
+
+  <section class="try" aria-labelledby="h-try">
+    <h2 class="wide" id="h-try">Try it</h2>
+    <p class="intro">This is a small webgraph. Your site is in the middle, with an empty list. Click the other squares.</p>
+    <div class="play">
+      <div class="stage">
+        <svg id="pg" viewBox="0 0 600 420" role="group" aria-label="A small webgraph you can change"></svg>
+        <div class="stage-bar">
+          <button class="btn" type="button" id="pg-nearby">nearby</button>
+          <button class="btn" type="button" id="pg-further">further</button>
+          <button class="btn" type="button" id="pg-reset">start over</button>
+        </div>
+        <p class="said" id="pg-said" aria-live="polite"></p>
+      </div>
+      <div class="side">
+        <div class="file" aria-label="Your webgraph.txt">
+          <div class="path"><span>you.example/webgraph.txt</span><span id="pg-count">0 links</span></div>
+          <div class="lines" id="pg-file"></div>
+        </div>
+        <ol class="goals" id="pg-goals">
+          <li data-goal="list"><span class="box" aria-hidden="true"></span><div><b>Add two sites to your list.</b> Click a square, and its line appears in your webgraph.txt.</div></li>
+          <li data-goal="back"><span class="box" aria-hidden="true"></span><div><b>Get a link back.</b> Ask a site you listed to list you too. The link turns solid: you vouch for each other.</div></li>
+          <li data-goal="hood"><span class="box" aria-hidden="true"></span><div><b>Join a neighbourhood.</b> Moss and Fern list each other. Get both to list you back, and the three of you form a neighbourhood.</div></li>
+          <li data-goal="walk"><span class="box" aria-hidden="true"></span><div><b>Take a walk.</b> Nearby follows mutual links, further follows one-way links, and each step shows why the site was listed.</div></li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="why" aria-labelledby="h-why">
+    <h2 class="wide" id="h-why">Why it works</h2>
+    <dl>
+      <div><dt>No one in charge</dt><dd>There's no ringleader, server or sign-up. Each site keeps its own list, and the map is what the lists add up to.</dd></div>
+      <div><dt>Every link has a reason</dt><dd>A link comes with a line from a person saying why it's worth your time.</dd></div>
+      <div><dt>Mutual links mean something</dt><dd>Two sites that list each other vouch for each other. Sites that all list each other form neighbourhoods.</dd></div>
+      <div><dt>You can list anyone</dt><dd>Link to any site, whether or not it has a webgraph.txt. It shows on the map as an outline until it publishes one.</dd></div>
+      <div><dt>People and programs read the same file</dt><dd>It's plain text: readable in a browser, simple to parse, and easy for crawlers and agents to follow.</dd></div>
+      <div><dt>Leaving is deleting a file</dt><dd>Remove your webgraph.txt, and explorers drop your site at their next crawl.</dd></div>
+    </dl>
+  </section>
+
+  <section class="join" aria-labelledby="h-join">
+    <h2 class="wide" id="h-join">Join in three steps</h2>
+    <ol class="steps">
+      <li><span class="n wide">1</span><div><h3>Write your list</h3><p>One line per site, with why you'd send people there. Start from the template.</p><a href="/template/webgraph.txt" download="webgraph.txt">Download the template</a></div></li>
+      <li><span class="n wide">2</span><div><h3>Publish it</h3><p>Put it at your site's address as <code>/webgraph.txt</code>, next to your home page, and open that address to check it shows as plain text.</p><a href="/spec#if-your-site-uses-a-builder">Where it goes if you use a builder</a></div></li>
+      <li><span class="n wide">3</span><div><h3>Ask for links back</h3><p>Tell the sites you listed, so they can list you too. Then add your site to the map.</p><a href="/">Open the map</a></div></li>
+    </ol>
+  </section>
+</main>
+
+<footer class="foot">
+  <p>Webgraphs is an open protocol, dedicated to the public domain under CC0.</p>
+  <p><a href="/spec">The spec</a> <a href="/api/graph">The graph as JSON</a></p>
+</footer>
+
+<script type="module" src="/assets/theme.js"></script>
+<script type="module" src="/assets/about.js"></script>
+</body>
+</html>

@@ -1,9 +1,10 @@
 # Webgraphs website
 
-The home page for the [Webgraphs protocol](../README.md) and an explorer that maps every site publishing a `webgraph.txt`.
+The website for the [Webgraphs protocol](../README.md): a map of every site that publishes a `webgraph.txt`, and a page about the protocol.
 
-- **`/`** explains webgraphs with a toy you can play with: link example sites to each other and watch mutual links and neighbourhoods form.
-- **`/explorer`** shows the whole graph. Pan, zoom and search it, click a site for a preview card and its list, walk with Nearby, Further and Back, and add your own site.
+- **`/`** is the map, full screen. Each site is a square, coloured by neighbourhood, or an outline if it has no `webgraph.txt` yet. Zoom in and the squares show each site's preview picture. Click a site to see its preview and its list, walk with nearby, further and back (or the keys n, f and b), drag sites around, and click open space to start over. Add your own site from the same panel.
+- **`/about`** tells where webgraphs come from, has a playground where you build a small webgraph and watch your `webgraph.txt` being written, and explains how to join.
+- **`/explorer`**, the map's old address, forwards to `/`.
 
 It runs on Vercel's free (Hobby) plan: static pages, four small functions, and a Vercel Blob store.
 
@@ -12,7 +13,9 @@ It runs on Vercel's free (Hobby) plan: static pages, four small functions, and a
 | Path | What it is |
 |---|---|
 | `public/` | The pages, styles and scripts. Fonts and d3 are bundled, so visitors' browsers never contact a third party. |
-| `public/template/webgraph.txt` | The template people download from the home page and the explorer. The spec links to it too. |
+| `public/template/webgraph.txt` | The template people download from the map and the about page. The spec links to it too. |
+| `public/assets/explorer.js`, `map.css` | The map. |
+| `public/assets/about.js`, `about.css` | The about page and its playground, which uses the same protocol rules as the map. |
 | `public/assets/webgraph.js` | The protocol rules (addresses, parsing, mutual links, neighbourhoods, weights), shared by the pages and the server. |
 | `api/graph.js` | `GET /api/graph`: the whole graph as JSON, cached at the edge for 10 minutes and open to anyone (CORS `*`). |
 | `api/add.js` | `POST /api/add` with `{"url": "..."}`: reads that site's `webgraph.txt` and its neighbours' files straight away, and adds them. |
@@ -28,14 +31,14 @@ It runs on Vercel's free (Hobby) plan: static pages, four small functions, and a
 2. **Create a Blob store.** In the project, open Storage and create a Blob store. Choose **Public** access (it can't be changed later) and a region near you, then connect it to the project. Connecting sets `BLOB_STORE_ID`, and Vercel signs the functions in automatically, so you don't need a read-write token.
 3. **Turn on the crawl.** Under Settings, then Environment Variables, add `CRON_SECRET` for Production, set to a long random string of letters and numbers, for example from `openssl rand -hex 32`. Vercel sends it to the crawl, and the crawl refuses any request without it. Each deployment keeps the value it was built with, so redeploy after setting or changing it.
 4. **Add your domain** under Settings, then Domains, and redeploy.
-5. **Seed the graph.** Add a few sites with the explorer's form. They appear at once and the crawl follows their links from there. To run the crawl straight away:
+5. **Seed the graph.** Add a few sites with “+ add your site” on the map. They appear at once and the crawl follows their links from there. To run the crawl straight away:
    ```sh
    curl -H "Authorization: Bearer $CRON_SECRET" https://webgraphs.net/api/crawl
    ```
 
 Optional settings:
 
-- `SITE_URL`: your site's address, used in the crawler's User-Agent (`WebgraphsExplorer/0.1 (+https://webgraphs.net/explorer)`). It defaults to the project's production domain.
+- `SITE_URL`: your site's address, used in the crawler's User-Agent (`WebgraphsExplorer/0.1 (+https://webgraphs.net/about)`). It defaults to the project's production domain.
 - `BLOB_ACCESS`: set to `private` if you created a private Blob store. `/api/graph` still serves the graph publicly.
 - The crawl only runs on the production deployment, not on previews.
 
@@ -77,5 +80,5 @@ To test against sites on your own machine, start the preview with `ALLOW_PRIVATE
 ## Credits
 
 - [d3](https://d3js.org) 7.9.0 by Mike Bostock, ISC licence (`public/assets/d3.min.js`).
-- The Audiowide typeface by Astigmatic, SIL Open Font License 1.1 (`public/assets/fonts/OFL.txt`).
+- The Martian Mono typeface by Evil Martians, SIL Open Font License 1.1 (`public/assets/fonts/OFL.txt`), cut down to the characters the site uses.
 - Everything else in this repository is dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).

@@ -107,7 +107,7 @@ To check, open `https://yoursite.example/webgraph.txt` in a browser. You should 
 
 ### 3. Ask for links back
 
-Your links count from the moment you publish, but they're one-way until the other sites list you too. Tell the people you listed. Then add your site to an explorer, such as [the Webgraphs explorer](https://webgraphs.net/explorer), so people can find it. That's the whole joining process.
+Your links count from the moment you publish, but they're one-way until the other sites list you too. Tell the people you listed. Then add your site to an explorer, such as [the Webgraphs explorer](https://webgraphs.net/), so people can find it. That's the whole joining process.
 
 ### Optional: let link bars on other sites check your list
 

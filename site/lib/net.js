@@ -10,7 +10,7 @@ export function siteUrl() {
     || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? 'https://' + process.env.VERCEL_PROJECT_PRODUCTION_URL : 'http://localhost:3000');
   return base.replace(/\/+$/, '');
 }
-export const userAgent = () => `${AGENT}/0.1 (+${siteUrl()}/explorer)`;
+export const userAgent = () => `${AGENT}/0.1 (+${siteUrl()}/about)`;
 
 export class FetchError extends Error {
   constructor(code) {
