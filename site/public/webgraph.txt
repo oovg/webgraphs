@@ -1,0 +1,7 @@
+# Webgraphs
+> P2P curation and discovery for the open web
+
+- [the Open Machine](https://theopenmachine.net): Philosophical Cultural Research Studio
+- [Ven Gist](https://vengi.st): Nomad Philosopher of Systems
+
+Part of a webgraph: https://webgraphs.net/
