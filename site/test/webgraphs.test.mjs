@@ -8,6 +8,7 @@ import path from 'node:path';
 import { homeOf, keyOf, fileOf, parseList, analyse } from '../public/assets/webgraph.js';
 import { parseRobots, robotsAllow, resetRobots } from '../lib/net.js';
 import { readSite, crawl, merge } from '../lib/crawl.js';
+import { parsePreview } from '../lib/preview.js';
 
 process.env.WEBGRAPHS_STORE = 'local';
 process.env.WEBGRAPHS_DATA_DIR = await mkdtemp(path.join(tmpdir(), 'webgraphs-'));
@@ -234,4 +235,63 @@ test('Blob storage: repeated saves and clashing saves', async () => {
   assert.deepEqual(await s.listSeeds(), ['https://a.example/']);
   await s.removeSeeds(new Set(['a.example']));
   assert.deepEqual(await s.listSeeds(), []);
+});
+
+// ---- link previews ---------------------------------------------------------------------------
+test('reading a page for its preview', () => {
+  const html = `<!doctype html><html><head>
+    <!-- <meta property="og:title" content="Commented out"> -->
+    <script>var s = '<meta property="og:title" content="In a script">';</script>
+    <meta content='Moss &amp; Fern' property='og:title'>
+    <meta name=description content="Slow essays,&#10;about soil &#x2014; and moss.">
+    <meta property="og:image" content="//cdn.example/card.png?a=1&amp;b=2">
+    <link rel="icon" href="/favicon-16.png" sizes="16x16"><link rel="icon" href="/icon-192.png" sizes="192x192">
+    <title>Not used when og:title is set</title>
+    </head><body><meta property="og:description" content="From the body"></body></html>`;
+  const p = parsePreview(html, 'https://moss.example/notes/');
+  assert.equal(p.title, 'Moss & Fern');
+  assert.equal(p.description, 'Slow essays, about soil — and moss.', 'entities decoded, the head only');
+  assert.equal(p.image, 'https://cdn.example/card.png?a=1&b=2');
+  assert.equal(p.icon, 'https://moss.example/icon-192.png', 'the sharpest icon');
+
+  const bare = parsePreview('<title>Just a title</title><meta property="og:image" content="javascript:alert(1)">', 'http://plain.example/');
+  assert.equal(bare.title, 'Just a title');
+  assert.equal(bare.image, null, 'only http(s) pictures');
+  assert.equal(bare.icon, 'http://plain.example/favicon.ico');
+  assert.ok(parsePreview(`<title>${'word '.repeat(100)}</title>`, 'https://x.example/').title.length <= 200);
+});
+
+test('the preview function reads only sites on the map', async () => {
+  resetRobots();
+  serve('moss', '/', 200, 'text/html; charset=utf-8', '<html><head><title>Moss &amp; co</title><meta name="description" content="Slow essays."><meta property="og:image" content="/card.png"></head></html>');
+  serve('kiln', '/notes', 200, 'text/html', '<html><head><title>Kiln notes</title></head></html>');
+  serve('tape', '/robots.txt', 200, 'text/plain', 'User-agent: WebgraphsExplorer\nDisallow: /\n');
+  serve('tape', '/', 200, 'text/html', '<title>Tape</title>');
+  const { store } = await import('../lib/store.js');
+  const link = (name, address) => ({ key: keyOf(address), url: address, name, why: '' });
+  await store().putGraph({ generated: new Date().toISOString(), sites: [
+    { key: keyOf(url('moss')), url: url('moss'), name: 'Moss', about: '', seen: new Date().toISOString(),
+      links: [link('Kiln notes', url('kiln') + 'notes'), link('Tape', url('tape'))] }
+  ] });
+  const preview = (await import('../api/preview.js')).default;
+  const get = key => preview.fetch(new Request('http://x/api/preview?key=' + encodeURIComponent(key), { headers: { 'x-forwarded-for': '5.6.7.8' } }));
+
+  let res = await get(keyOf(url('moss')));
+  let data = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(data));
+  assert.equal(data.title, 'Moss & co');
+  assert.equal(data.description, 'Slow essays.');
+  assert.equal(data.image, url('moss') + 'card.png');
+  assert.match(res.headers.get('cache-control'), /s-maxage=86400/, 'cached at the edge for a day');
+
+  data = await (await get(keyOf(url('kiln') + 'notes'))).json();
+  assert.equal(data.title, 'Kiln notes', 'a linked page without a webgraph.txt');
+
+  data = await (await get(keyOf(url('tape')))).json();
+  assert.deepEqual([data.ok, data.status], [false, 'blocked'], 'robots.txt is respected');
+
+  res = await get('somewhere-else.example');
+  assert.equal(res.status, 404, 'addresses that aren’t on the map are never fetched');
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal((await preview.fetch(new Request('http://x/api/preview'))).status, 400);
 });

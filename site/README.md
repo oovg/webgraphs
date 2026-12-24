@@ -3,9 +3,9 @@
 The home page for the [Webgraphs protocol](../README.md) and an explorer that maps every site publishing a `webgraph.txt`.
 
 - **`/`** explains webgraphs with a toy you can play with: link example sites to each other and watch mutual links and neighbourhoods form.
-- **`/explorer`** shows the whole graph. Pan, zoom and search it, click a site to see its list, walk with Nearby, Further and Back, and add your own site.
+- **`/explorer`** shows the whole graph. Pan, zoom and search it, click a site for a preview card and its list, walk with Nearby, Further and Back, and add your own site.
 
-It runs on Vercel's free (Hobby) plan: static pages, three small functions, and a Vercel Blob store.
+It runs on Vercel's free (Hobby) plan: static pages, four small functions, and a Vercel Blob store.
 
 ## What's in here
 
@@ -16,8 +16,9 @@ It runs on Vercel's free (Hobby) plan: static pages, three small functions, and 
 | `public/assets/webgraph.js` | The protocol rules (addresses, parsing, mutual links, neighbourhoods, weights), shared by the pages and the server. |
 | `api/graph.js` | `GET /api/graph`: the whole graph as JSON, cached at the edge for 10 minutes and open to anyone (CORS `*`). |
 | `api/add.js` | `POST /api/add` with `{"url": "..."}`: reads that site's `webgraph.txt` and its neighbours' files straight away, and adds them. |
+| `api/preview.js` | `GET /api/preview?key=...`: a link preview for a site on the map (title, description, picture and icon from its page's `<head>`). It only reads addresses already in the graph, and each preview is cached at the edge for a day. |
 | `api/crawl.js` | `GET /api/crawl`: the daily crawl. It refreshes every site, finds new ones through their links, and drops sites whose file is gone. |
-| `lib/` | Safe fetching, `robots.txt`, the crawler and storage. |
+| `lib/` | Safe fetching, `robots.txt`, the crawler, link previews and storage. |
 | `dev/server.mjs` | A local preview that behaves like Vercel. |
 | `test/` | Tests against fake sites on local ports. |
 
@@ -56,12 +57,14 @@ To test against sites on your own machine, start the preview with `ALLOW_PRIVATE
 - **Leaving is automatic.** When a site's file disappears, the next crawl drops the site and its links. A site that's briefly unreachable keeps its last list for up to a week.
 - **The crawler is polite.** It names itself as `WebgraphsExplorer` and respects `robots.txt`. It waits at most 6 seconds for a file and reads at most 1 MB.
 - **It won't be used against private networks.** Addresses that resolve to private, loopback or link-local ranges (including cloud metadata addresses) are refused, and every redirect is checked again.
+- **Previews are read only for sites on the map,** with the same limits, `robots.txt` check and private-network refusal as the crawler. The explorer reads at most 600 KB of the page. The picture and icon load straight from the site into the visitor's browser, without a referrer.
 - **The add form is rate-limited** to 6 tries a minute per address on each server instance. For heavier abuse, add a Vercel Firewall rate-limit rule on `/api/add`.
 
 ## Staying within the free plan
 
 - **Reading the graph** costs one Blob read at most every 10 minutes per edge region, because the edge cache serves everyone else. Whoever has just added a site gets a fresh copy for 15 minutes.
 - **Adding a site** costs 2 Blob writes, and **the daily crawl** about 2. Hobby includes 2,000 writes a month, so on the order of 900 additions a month.
+- **Previews** cost one Blob read at most every 10 minutes per server instance, to check that a site is on the map. Each preview is then cached at the edge for a day.
 - **The crawl** runs once a day, which is the most often Hobby allows, and Vercel picks a time within the scheduled hour. It reads up to 5,000 sites in 4 minutes. Sites it doesn't reach in time keep their last list until the next run.
 - Vercel's Hobby plan is for personal, non-commercial use.
 

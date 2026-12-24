@@ -243,7 +243,7 @@ function nodeAt(event) {
   }
   return best;
 }
-canvas.addEventListener('click', e => { const n = nodeAt(e); if (n) select(n, { push: true }); });
+canvas.addEventListener('click', e => { const n = nodeAt(e); if (n) select(n, { push: true }); else hideCard(); });
 canvas.addEventListener('pointermove', e => {
   const n = nodeAt(e);
   if (n !== hovered) { hovered = n; canvas.classList.toggle('point', Boolean(n)); draw(); }
@@ -262,10 +262,29 @@ function fit() {
   const t = d3.zoomIdentity.translate(W / 2, H / 2).scale(k).translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
   glide(d3.select(canvas), s => s.call(zoom.transform, t));
 }
+// The open preview card, in map coordinates, and the middle of the space it leaves free.
+function cardBox() {
+  const card = $('card');
+  if (card.hidden) return null;
+  const c = card.getBoundingClientRect(), m = canvas.getBoundingClientRect();
+  return { left: c.left - m.left, top: c.top - m.top, right: c.right - m.left, bottom: c.bottom - m.top, wide: c.width > W * 0.7 };
+}
+function freeCentre(box) {
+  let cx = W / 2, cy = H / 2;
+  if (box && box.wide && cy > box.top - 30) {
+    // On phones the card runs along the bottom: aim between the search bar and the card.
+    const hud = document.querySelector('.hud').getBoundingClientRect().bottom - canvas.getBoundingClientRect().top;
+    cy = box.top - hud > 80 ? (hud + box.top) / 2 : Math.max(40, box.top / 2);
+  } else if (box && !box.wide && cx > box.left - 30) cx = Math.max(40, box.left / 2);
+  return [cx, cy];
+}
 function centreOn(n) {
   const [sx, sy] = transform.apply([n.x, n.y]);
-  const panelCovers = W > 0 && (sx < 40 || sx > W - 40 || sy < 70 || sy > H - 70);
-  if (panelCovers || transform.k < 0.8) glide(d3.select(canvas), s => s.call(zoom.transform, d3.zoomIdentity.translate(W / 2, H / 2).scale(Math.max(transform.k, 1.2)).translate(-n.x, -n.y)));
+  const box = cardBox();
+  const underCard = box && sx > box.left - 16 && sx < box.right + 16 && sy > box.top - 16 && sy < box.bottom + 16;
+  const offScreen = W > 0 && (sx < 40 || sx > W - 40 || sy < 70 || sy > H - 70);
+  const [cx, cy] = freeCentre(box);
+  if (offScreen || underCard || transform.k < 0.8) glide(d3.select(canvas), s => s.call(zoom.transform, d3.zoomIdentity.translate(cx, cy).scale(Math.max(transform.k, 1.2)).translate(-n.x, -n.y)));
 }
 
 // ---- one site ---------------------------------------------------------------------------
@@ -275,7 +294,7 @@ function select(n, { push = false, said = '' } = {}) {
   selected = n;
   history.replaceState(null, '', n ? '?site=' + encodeURIComponent(n.key) : location.pathname);
   renderSite(said);
-  if (n) centreOn(n);
+  if (n) { showCard(n); centreOn(n); } else hideCard();
   draw();
 }
 
@@ -300,7 +319,7 @@ function renderSite(said) {
   if (!selected) {
     fill(
       h('h2', {}, 'Explore the webgraph'),
-      h('p', { class: 'about' }, 'Each orb is a site that publishes a webgraph.txt, and each hollow dot is a site they link to that doesn’t have one yet. Solid lines are mutual links and dashed lines are one-way. Colours are neighbourhoods: groups of sites that list each other.'),
+      h('p', { class: 'about' }, 'Each orb is a site that publishes a webgraph.txt, and each hollow dot is a site they link to that doesn’t have one yet. Solid lines are mutual links and dashed lines are one-way. Colours are neighbourhoods: groups of sites that list each other. Click any of them for a preview.'),
       mode === 'demo' ? h('p', { class: 'fine' }, 'These are made-up example sites. The live graph shows here once the site is deployed.') : null,
       h('div', { class: 'walk' }, nodes.length ? h('button', { class: 'btn', type: 'button', onclick: randomStart }, 'Start somewhere random') : null)
     );
@@ -354,6 +373,73 @@ function renderSite(said) {
     listedBy.length ? h('ul', { class: 'links' }, listedBy.map(k => h('li', {}, h('span', { class: 'g' }, '←'), goTo(k)))) : null
   );
 }
+
+// ---- the preview card ------------------------------------------------------------------------
+// Clicking a site shows what its own page says about itself: title, description, picture and icon.
+// The explorer's server reads the page (only for sites on the map); the picture loads straight
+// from the site, without telling it which page the visitor came from.
+const previews = new Map();
+let carded = null;
+const hostOf = url => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+
+function previewOf(key) {
+  if (mode !== 'live') return Promise.resolve(null);
+  if (!previews.has(key)) {
+    const forget = () => { previews.delete(key); return null; };
+    previews.set(key, fetch('/api/preview?key=' + encodeURIComponent(key))
+      .then(r => (r.status === 429 || r.status >= 500 ? forget() : r.json().catch(forget)))
+      .then(d => (d && d.ok ? d : null))
+      .catch(forget));
+  }
+  return previews.get(key);
+}
+
+function showCard(n) {
+  carded = n;
+  renderCard(n, undefined);
+  previewOf(n.key).then(p => {
+    if (carded !== n) return;
+    renderCard(n, p);
+    if (n === selected) centreOn(n);   // the card may have grown over the site
+  });
+}
+function hideCard() {
+  carded = null;
+  $('card').hidden = true;
+}
+const dot = n => h('span', { class: n.guest ? 'card-dot hollow' : 'card-dot', style: n.guest ? null : `background:${colourOf(n.key)}` });
+
+function renderCard(n, p) {
+  const site = n.site, loading = p === undefined && mode === 'live';
+  const title = p?.title || nameOf(site);
+  const text = p?.description || site.about || '';
+  const host = hostOf(site.url);
+  const picture = p?.image
+    ? h('div', { class: 'card-pic' }, h('img', {
+      referrerpolicy: 'no-referrer', decoding: 'async', alt: p.imageAlt || '',
+      onload: e => e.target.parentNode?.classList.add('in'),
+      onerror: e => e.target.parentNode?.remove(),
+      src: p.image
+    }))
+    : null;
+  const icon = p?.icon
+    ? h('img', { class: 'card-icon', referrerpolicy: 'no-referrer', alt: '', width: 16, height: 16, onerror: e => e.target.replaceWith(dot(n)), src: p.icon })
+    : dot(n);
+  $('card').replaceChildren(...[
+    h('button', { class: 'card-x', type: 'button', 'aria-label': 'Close preview', onclick: hideCard }, '×'),
+    picture,
+    h('div', { class: 'card-body' },
+      h('p', { class: 'card-host' }, icon, h('span', {}, p?.siteName && p.siteName !== title ? `${p.siteName} · ${host}` : host)),
+      h('h2', {}, title),
+      text ? h('p', { class: 'card-text' }, text) : null,
+      loading ? h('p', { class: 'card-wait' }, 'Loading the preview…') : null,
+      h('div', { class: 'card-do' },
+        h('a', { class: 'btn go', href: site.url, target: '_blank', rel: 'noopener nofollow' }, 'Visit site ↗'),
+        h('button', { class: 'btn card-more', type: 'button', onclick: () => $('site').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }) }, 'Details ↓')))
+  ].filter(Boolean));
+  $('card').hidden = false;
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('card').hidden) hideCard(); });
 
 function back() {
   const k = trail.pop();

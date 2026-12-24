@@ -51,7 +51,8 @@ export async function checkHost(hostname) {
   if (!addresses.length || addresses.some(a => privateIp(a.address))) throw new FetchError('private');
 }
 
-async function readCapped(response, maxBytes) {
+// Read at most maxBytes. Past that, either stop there (truncate) or refuse the file.
+async function readCapped(response, maxBytes, truncate) {
   if (!response.body) return '';
   const reader = response.body.getReader();
   const chunks = [];
@@ -59,18 +60,22 @@ async function readCapped(response, maxBytes) {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    size += value.length;
-    if (size > maxBytes) {
+    if (size + value.length > maxBytes) {
       await reader.cancel();
-      throw new FetchError('too-big');
+      if (!truncate) throw new FetchError('too-big');
+      chunks.push(value.subarray(0, maxBytes - size));
+      break;
     }
+    size += value.length;
     chunks.push(value);
   }
   return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
+const TEXT = 'text/plain, text/markdown;q=0.9, */*;q=0.5';
+
 // GET a URL, following up to 3 redirects and checking every hop.
-export async function safeFetch(url, { timeout = 6000, maxBytes = 1_000_000 } = {}) {
+export async function safeFetch(url, { timeout = 6000, maxBytes = 1_000_000, truncate = false, accept = TEXT } = {}) {
   let current = new URL(url);
   const signal = AbortSignal.timeout(timeout);
   for (let hop = 0; hop < 4; hop++) {
@@ -81,7 +86,7 @@ export async function safeFetch(url, { timeout = 6000, maxBytes = 1_000_000 } = 
       response = await fetch(current, {
         redirect: 'manual',
         signal,
-        headers: { 'user-agent': userAgent(), accept: 'text/plain, text/markdown;q=0.9, */*;q=0.5' }
+        headers: { 'user-agent': userAgent(), accept }
       });
     } catch (error) {
       throw new FetchError(error?.name === 'TimeoutError' ? 'timeout' : 'network');
@@ -93,14 +98,15 @@ export async function safeFetch(url, { timeout = 6000, maxBytes = 1_000_000 } = 
       current = new URL(location, current);
       continue;
     }
-    const body = await readCapped(response, maxBytes);
+    const body = await readCapped(response, maxBytes, truncate);
     return { status: response.status, type: response.headers.get('content-type') || '', body, url: current.href };
   }
   throw new FetchError('redirects');
 }
 
-// robots.txt, cached per origin for one crawl.
+// robots.txt, cached per origin for an hour (and cleared at the start of each crawl).
 const robotsCache = new Map();
+const ROBOTS_TTL = 3600_000;
 export const resetRobots = () => robotsCache.clear();
 
 export function parseRobots(text, agent = AGENT.toLowerCase()) {
@@ -140,8 +146,10 @@ export function robotsAllow(rules, path) {
 
 export async function robotsAllows(url) {
   const target = new URL(url);
-  if (!robotsCache.has(target.origin)) {
-    robotsCache.set(target.origin, (async () => {
+  const cached = robotsCache.get(target.origin);
+  if (!cached || Date.now() - cached.at > ROBOTS_TTL) {
+    if (robotsCache.size > 5000) robotsCache.clear();
+    robotsCache.set(target.origin, { at: Date.now(), rules: (async () => {
       try {
         const r = await safeFetch(target.origin + '/robots.txt', { timeout: 4000, maxBytes: 500_000 });
         if (r.status >= 400 || /html/i.test(r.type)) return [];
@@ -149,7 +157,7 @@ export async function robotsAllows(url) {
       } catch {
         return [];
       }
-    })());
+    })() });
   }
-  return robotsAllow(await robotsCache.get(target.origin), target.pathname);
+  return robotsAllow(await robotsCache.get(target.origin).rules, target.pathname);
 }

@@ -4,7 +4,8 @@
   "cleanUrls": true,
   "functions": {
     "api/crawl.js": { "maxDuration": 300 },
-    "api/add.js": { "maxDuration": 60 }
+    "api/add.js": { "maxDuration": 60 },
+    "api/preview.js": { "maxDuration": 20 }
   },
   "crons": [
     { "path": "/api/crawl", "schedule": "17 10 * * *" }

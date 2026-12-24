@@ -48,7 +48,32 @@
 .msg.good{color:light-dark(#2f6b00,#9be35a)}
 .fine{font-size:14px;color:var(--mute);margin-top:12px}
 .fine+.fine{margin-top:8px}
-@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}.map{height:62svh}.panel{border-left:0;border-top:1px solid var(--line);overflow:visible}}
+.card{position:absolute;right:16px;bottom:72px;width:min(330px,calc(100% - 32px));max-height:calc(100% - 160px);overflow:auto;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 14px 40px rgba(0,0,60,.4)}
+.card-pic{aspect-ratio:1.91/1;background:var(--silver);overflow:hidden;opacity:0;transition:opacity .3s}
+.card-pic.in{opacity:1}
+.card-pic img{display:block;width:100%;height:100%;object-fit:cover}
+.card-body{padding:14px 16px 16px}
+.card-host{display:flex;align-items:center;gap:8px;padding-right:36px;font-size:14px;line-height:1.3;color:var(--mute);overflow-wrap:anywhere}
+.card-icon{width:16px;height:16px;flex:none;border-radius:3px;object-fit:contain}
+.card-dot{width:12px;height:12px;flex:none;border-radius:50%}
+.card-dot.hollow{border:1.5px solid var(--mute)}
+.card h2{font-size:20px;line-height:1.2;margin-top:8px;overflow-wrap:anywhere}
+.card-text{margin-top:6px;font-size:15px;line-height:1.45;color:var(--mute);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.card-wait{margin-top:6px;font-size:14px;color:var(--mute)}
+.card-do{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.card-more{display:none}
+.card-x{position:absolute;top:8px;right:8px;z-index:1;width:36px;height:36px;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(8,12,48,.62);color:#fff;font:22px/1 var(--text);cursor:pointer}
+.card-x:hover{background:rgba(8,12,48,.82)}
+@media(prefers-reduced-motion:reduce){.card-pic{transition:none}}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}.map{height:62svh}.panel{border-left:0;border-top:1px solid var(--line);overflow:visible}
+  .card{left:12px;right:12px;bottom:12px;width:auto;max-height:calc(100% - 84px);display:grid;grid-template-columns:auto minmax(0,1fr)}
+  .card-pic{grid-column:1;width:104px;height:100%;min-height:104px;aspect-ratio:auto}
+  .card-body{grid-column:2;padding:12px 14px 14px}
+  .card h2{font-size:18px}
+  .card-text{-webkit-line-clamp:2}
+  .card-do{gap:6px;margin-top:10px}
+  .card .btn{min-height:40px;padding:0 14px;font-size:15px}
+  .card-more{display:inline-flex}}
 </style>
 </head>
 <body>
@@ -83,12 +108,13 @@
       <button class="btn small" id="zoom-out" type="button" aria-label="Zoom out">−</button>
       <button class="btn small" id="zoom-fit" type="button">Fit</button>
     </div>
+    <div class="card" id="card" role="region" aria-label="Site preview" hidden></div>
   </section>
 
   <aside class="panel">
     <section id="site" aria-live="polite">
       <h2>Explore the webgraph</h2>
-      <p class="about">Each orb is a site that publishes a webgraph.txt, and each hollow dot is a site they link to that doesn’t have one yet. Solid lines are mutual links and dashed lines are one-way. Colours are neighbourhoods: groups of sites that list each other.</p>
+      <p class="about">Each orb is a site that publishes a webgraph.txt, and each hollow dot is a site they link to that doesn’t have one yet. Solid lines are mutual links and dashed lines are one-way. Colours are neighbourhoods: groups of sites that list each other. Click any of them for a preview.</p>
       <div class="walk"><button class="btn" type="button" id="random">Start somewhere random</button></div>
     </section>
 
@@ -104,6 +130,7 @@
       </form>
       <p class="fine">The explorer reads the webgraph.txt at your address, and the files of the sites it links to. Every site you list appears on the map: as an orb if it has a webgraph.txt of its own, or as a hollow dot until it does.</p>
       <p class="fine">No file yet? <a href="/template/webgraph.txt" download="webgraph.txt">Download the template</a>, fill it in, and publish it at your site's address. Using a builder like Next.js? <a href="/spec#if-your-site-uses-a-builder">Here's which folder it goes in</a>.</p>
+      <p class="fine">Clicking a site shows a preview made from its page's title, description and share picture, the same tags chat apps use for link previews. The picture loads from that site itself.</p>
       <p class="fine">It keeps the address and the list, nothing about you. Delete your file and your site leaves the map at the next daily crawl. To keep just this explorer out, block WebgraphsExplorer in your robots.txt.</p>
     </section>
 
