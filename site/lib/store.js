@@ -21,14 +21,35 @@ export function store() {
   return localStore();
 }
 
-function blobStore() {
+// load lets the tests swap in a fake of @vercel/blob.
+export function blobStore(load = () => import('@vercel/blob')) {
   const access = process.env.BLOB_ACCESS || 'public';
-  const sdk = () => import('@vercel/blob');
+  const sdk = load;
+  // The version tag comes from head(), the storage service's own record, because a public
+  // blob's URL is served through Vercel's CDN, whose copy and tag can lag behind.
+  // A unique query on the URL skips the CDN's cached copy.
   const read = async () => {
-    const { get } = await sdk();
-    const result = await get('graph.json', { access, useCache: false });
-    if (!result || result.statusCode !== 200) return { graph: empty(), etag: null };
-    return { graph: JSON.parse(await new Response(result.stream).text()), etag: result.blob.etag };
+    const { head, get, BlobNotFoundError } = await sdk();
+    let meta;
+    try {
+      meta = await head('graph.json');
+    } catch (error) {
+      if (error instanceof BlobNotFoundError) return { graph: empty(), etag: null };
+      throw error;
+    }
+    let text;
+    if (access === 'private') {
+      const result = await get('graph.json', { access, useCache: false });
+      if (!result || result.statusCode !== 200) return { graph: empty(), etag: null };
+      text = await new Response(result.stream).text();
+    } else {
+      const url = new URL(meta.url);
+      url.searchParams.set('v', Date.now().toString(36));
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`Reading graph.json failed: HTTP ${response.status}`);
+      text = await response.text();
+    }
+    return { graph: JSON.parse(text), etag: meta.etag };
   };
   const write = async (graph, etag) => {
     const { put } = await sdk();
@@ -44,18 +65,24 @@ function blobStore() {
     async getGraph() { return (await read()).graph; },
     async putGraph(graph) { await write(graph, null); },
     // Read, change and write the graph, retrying if someone else wrote it in between.
+    // If writes keep clashing, write anyway: every record carries its own time and seed,
+    // so the next crawl puts back anything lost.
     async update(change) {
       const { BlobPreconditionFailedError } = await sdk();
-      for (let attempt = 0; ; attempt++) {
+      for (let attempt = 0; attempt < 4; attempt++) {
         const { graph, etag } = await read();
         const next = change(graph);
         try {
           await write(next, etag);
           return { before: graph, after: next };
         } catch (error) {
-          if (!(error instanceof BlobPreconditionFailedError) || attempt >= 3) throw error;
+          if (!(error instanceof BlobPreconditionFailedError)) throw error;
         }
       }
+      const { graph } = await read();
+      const next = change(graph);
+      await write(next, null);
+      return { before: graph, after: next };
     },
     async addSeed(home) {
       const { put } = await sdk();

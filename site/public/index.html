@@ -130,16 +130,18 @@
   .steps p{color:var(--mute)}
   .steps code{font-size:15px;color:var(--ink);overflow-wrap:anywhere}
   .join pre.body{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+  .fine-print{font-size:15px;color:var(--mute);margin:-8px 0 20px}
   @media(max-width:860px){.join{grid-template-columns:minmax(0,1fr)}}
   </style>
   <div class="wrap join">
     <div>
       <h2>Join in three steps</h2>
       <ol class="steps">
-        <li><h3>Write your list</h3><p>Start from the <a href="/template/webgraph.txt" download="webgraph.txt">template</a> and list the sites you'd send people to, with a reason for each. Publish it at your site's address, so it lives at <code>yoursite.example/webgraph.txt</code>. Using a builder like Next.js? <a href="/spec#if-your-site-uses-a-builder">Here's which folder it goes in</a>.</p></li>
-        <li><h3>Make it readable</h3><p>Serve it with the header <code>Access-Control-Allow-Origin: *</code> so pages on other sites can check whether you link back. GitHub Pages and Cloudflare Pages already do.</p></li>
-        <li><h3>Ask for links back</h3><p>Tell the people you listed. Once they list you too, your links are mutual. Then add your site to the explorer.</p></li>
+        <li><h3>Write your list</h3><p>Start from the <a href="/template/webgraph.txt" download="webgraph.txt">template</a> and list the sites you'd send people to, with a reason for each.</p></li>
+        <li><h3>Publish it</h3><p>Put the file on your site so it opens at <code>yoursite.example/webgraph.txt</code>, then open that address to check you see plain text. Using a builder like Next.js? <a href="/spec#if-your-site-uses-a-builder">Here's which folder it goes in</a>.</p></li>
+        <li><h3>Ask for links back</h3><p>Tell the people you listed. Once they list you too, your links are mutual. Then <a href="/explorer">add your site to the explorer</a>.</p></li>
       </ol>
+      <p class="fine-print">Optional: if your host lets you set custom headers, one setting lets link bars on other sites see that you list them. <a href="/spec#optional-let-link-bars-on-other-sites-check-your-list">How to set it</a>.</p>
       <div class="cta"><a class="btn go" href="/template/webgraph.txt" download="webgraph.txt">Download the template</a><a class="btn" href="/spec">Read the full spec</a></div>
     </div>
     <div class="file">

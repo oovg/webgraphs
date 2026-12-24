@@ -66,12 +66,29 @@ Create a file named `webgraph.txt`. Start from [the template](site/public/templa
 Part of a webgraph: https://webgraphs.example/
 ```
 
-Publish it at your site's address, followed by `webgraph.txt`:
+**The format.** Every line written as `- [Name](https://address/): why` is a link. Everything else is ignored, so you can write whatever you like around your links. The `#` title and `>` description are optional; readers use them to show who you are. The last line is optional too, but it's how a curious visitor who opens your file finds out how to join.
+
+**The rules for your list.**
+
+- **Link to sites, not posts.** Use the address that the other site's own `webgraph.txt` sits under. ([Mindgraphs](#mindgraphs-linking-knowledge-gardens) extends this to individual notes.)
+- **Give a reason, in one line.** It's what visitors see before they click, and it's what makes a link worth following.
+- **Choose every link yourself.** A webgraph is only worth walking because a person picked each link. Don't generate the list from bookmarks, follows or an algorithm.
+- **List as many as you mean.** There's no limit. Put the ones you care about most first: readers that can't check everything at once start near the top.
+- **To take a link back, delete it.**
+- **Everything in the file is public,** reasons included. Anyone can read it, and explorers can put it on a map. If a relationship shouldn't be public, leave it off.
+
+The file is named `.txt` rather than `.md` because many site builders turn `.md` files into web pages. It's still markdown, so it reads well either way.
+
+### 2. Publish it
+
+Put the file on your site so that it opens at your site's address followed by `webgraph.txt`:
 
 | Your site | Your file |
 |---|---|
 | `https://moss.example/` | `https://moss.example/webgraph.txt` |
 | `https://host.example/~moss/` | `https://host.example/~moss/webgraph.txt` |
+
+If you upload files to your host yourself, put it in the same folder as your home page.
 
 #### If your site uses a builder
 
@@ -88,28 +105,23 @@ Put the file in the folder your builder copies to the site unchanged. Anything e
 
 To check, open `https://yoursite.example/webgraph.txt` in a browser. You should see the plain text of your list. If you see your site's "page not found" page or its home page instead, the file isn't being published yet.
 
-**The format.** Every line written as `- [Name](https://address/): why` is a link. Everything else is ignored, so you can write whatever you like around your links. The `#` title and `>` description are optional; readers use them to show who you are. The last line is optional too, but it's how a curious visitor who opens your file finds out how to join.
+### 3. Ask for links back
 
-**The rules for your list.**
+Your links count from the moment you publish, but they're one-way until the other sites list you too. Tell the people you listed. Then add your site to an explorer, such as [the Webgraphs explorer](https://webgraphs.vercel.app/explorer), so people can find it. That's the whole joining process.
 
-- **Link to sites, not posts.** Use the address that the other site's own `webgraph.txt` sits under. ([Mindgraphs](#mindgraphs-linking-knowledge-gardens) extends this to individual notes.)
-- **Give a reason, in one line.** It's what visitors see before they click, and it's what makes a link worth following.
-- **Choose every link yourself.** A webgraph is only worth walking because a person picked each link. Don't generate the list from bookmarks, follows or an algorithm.
-- **List as many as you mean.** There's no limit. Put the ones you care about most first: readers that can't check everything at once start near the top.
-- **To take a link back, delete it.**
-- **Everything in the file is public,** reasons included. Anyone can read it, and explorers can put it on a map. If a relationship shouldn't be public, leave it off.
+### Optional: let link bars on other sites check your list
 
-The file is named `.txt` rather than `.md` because many site builders turn `.md` files into web pages. It's still markdown, so it reads well either way.
+A **link bar** is a small strip that a site can embed to show its neighbours (see [Building a reader](#building-a-reader)). To check whether you list that site back, a link bar running in a visitor's browser has to read your file, and browsers only allow that when your host says so.
 
-### 2. Make it readable
+This is a setting on your web host, not something you write in `webgraph.txt`. Explorers, crawlers and agents don't need it. If your host makes it hard, skip it. The only effect is that link bars on the sites you list can't see that you list them, so they show the link as one-way instead of mutual.
 
-Browsers only let a page on one site read a file from another site if that file allows it. Serve your `webgraph.txt` with this header:
+The setting is a response header, which your host sends along with the file:
 
 ```
 Access-Control-Allow-Origin: *
 ```
 
-It's safe: the file is public anyway, and the header only lets other pages read it.
+It's safe: your file is public anyway, and the header only lets other pages read it.
 
 - **GitHub Pages and Cloudflare Pages** already send it. Nothing to do.
 - **Vercel,** including Next.js sites hosted there: add this to `vercel.json` at the top of your project, or add the `headers` entry to the one you have:
@@ -139,18 +151,13 @@ It's safe: the file is public anyway, and the header only lets other pages read 
   ```nginx
   location = /webgraph.txt { add_header Access-Control-Allow-Origin *; }
   ```
+- **Other hosts:** look in their help for "custom headers" or "CORS". If they don't offer it, skip this.
 
-To check, run this and look for `access-control-allow-origin: *` in the reply:
+If you use a terminal, you can check it. Look for `access-control-allow-origin: *` in the reply:
 
 ```sh
 curl -sI https://moss.example/webgraph.txt
 ```
-
-If your host won't let you set headers, join anyway. Crawlers, browser extensions and agents can still read your file. Only pages on other sites can't, so on those sites you'll show up as one-way.
-
-### 3. Ask for links back
-
-Your links count from the moment you publish, but they're one-way until the other sites list you too. Tell the people you listed. That's the whole joining process.
 
 ### Joining a neighbourhood
 
@@ -223,7 +230,7 @@ A hand-written list stays one file. A list of many thousands of links (a directo
 
 1. Add the line `Buckets: 2` to `webgraph.txt`.
 2. For each link, hash its key (as UTF-8) with SHA-256 and write the hash in lowercase hex. The first 2 characters name its bucket.
-3. Publish each bucket as `webgraph/xx.txt` beside your `webgraph.txt`, from `webgraph/00.txt` to `webgraph/ff.txt`, in the same line format and with the same header. A missing bucket means no links fall in it.
+3. Publish each bucket as `webgraph/xx.txt` beside your `webgraph.txt`, from `webgraph/00.txt` to `webgraph/ff.txt`, in the same line format, served the same way as `webgraph.txt`. A missing bucket means no links fall in it.
 4. Keep listing your favourites in `webgraph.txt` for people to read. Once buckets are declared, the buckets hold the complete list.
 
 Readers that find a `Buckets` line:
@@ -253,7 +260,7 @@ A minimal link bar does five things:
 
 That fits in under 100 lines of JavaScript. If you share one for others to use, ask them to copy it onto their own sites rather than load it from yours. A script that every site loads from one place is a center: whoever hosts it could change or break the whole graph at once.
 
-A link bar in a browser can only read files that send the header from step 2. Where they don't, or where a host stops pages from fetching other sites, it can still show links, just all under Further. Readers outside a browser have no such limit. Note also that a link bar's visitors fetch the neighbours' files, so those sites see each visit the way they'd see an image being loaded.
+A link bar in a browser can only read files whose host sends the header from [Optional: let link bars on other sites check your list](#optional-let-link-bars-on-other-sites-check-your-list). Where they don't, or where a host stops pages from fetching other sites, it can still show links, just all under Further. Readers outside a browser have no such limit. Note also that a link bar's visitors fetch the neighbours' files, so those sites see each visit the way they'd see an image being loaded.
 
 ## For agents
 
@@ -263,7 +270,7 @@ If someone asks you to add their site to a webgraph:
 
 1. Ask which sites to list and why, in a sentence each. Don't choose for them, and don't fill the list from bookmarks, follows or browsing history.
 2. Write `webgraph.txt` from [the template](site/public/template/webgraph.txt) and publish it at their site's address. If the site uses a builder, put the file in the folder from [If your site uses a builder](#if-your-site-uses-a-builder), then open its address to confirm it shows as plain text.
-3. Set the header for their host, then check it with `curl -sI`.
+3. If their host offers custom headers, set the one from [Optional: let link bars on other sites check your list](#optional-let-link-bars-on-other-sites-check-your-list) and check it with `curl -sI`. If it doesn't, skip this step.
 4. If they want a link bar, build one from [Building a reader](#building-a-reader) into their site itself, not loaded from somewhere else.
 5. Fetch the files of the sites they listed, tell them which already list them back, and suggest they ask the rest.
 

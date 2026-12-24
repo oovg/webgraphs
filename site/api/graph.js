@@ -5,7 +5,13 @@ import { store } from '../lib/store.js';
 
 export default {
   async fetch() {
-    const graph = await store().getGraph();
+    let graph;
+    try {
+      graph = await store().getGraph();
+    } catch (error) {
+      console.error('graph: could not read the graph', error);
+      return Response.json({ error: "The explorer couldn't read its graph just now." }, { status: 503, headers: { 'cache-control': 'no-store' } });
+    }
     return new Response(JSON.stringify(graph), {
       headers: {
         'content-type': 'application/json; charset=utf-8',

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { homeOf, keyOf, fileOf, parseList, analyse } from '../public/assets/webgraph.js';
 import { parseRobots, robotsAllow, resetRobots } from '../lib/net.js';
-import { readSite, crawl } from '../lib/crawl.js';
+import { readSite, crawl, merge } from '../lib/crawl.js';
 
 process.env.WEBGRAPHS_STORE = 'local';
 process.env.WEBGRAPHS_DATA_DIR = await mkdtemp(path.join(tmpdir(), 'webgraphs-'));
@@ -185,4 +185,53 @@ test('the daily crawl', async () => {
   assert.equal(graph.sites.some(s => s.name === 'Fern'), false);
   assert.ok(graph.sites.some(s => s.name === 'Moss'));
   assert.deepEqual(await store().listSeeds(), []);
+});
+
+// ---- Vercel Blob storage, against a fake of the SDK --------------------------------------
+// The fake's public URLs return a different version tag, as a CDN can: the store must take the
+// tag from head(), not from reading the file.
+test('Blob storage: repeated saves and clashing saves', async () => {
+  const { blobStore } = await import('../lib/store.js');
+  const files = new Map();
+  let version = 0, clashes = 0;
+  class BlobNotFoundError extends Error {}
+  class BlobPreconditionFailedError extends Error {}
+  const cdn = http.createServer((req, res) => {
+    const file = files.get(decodeURIComponent(new URL(req.url, 'http://x').pathname.slice(1)));
+    if (!file) { res.writeHead(404).end(); return; }
+    res.writeHead(200, { etag: '"cdn-' + file.etag + '"', 'content-type': 'application/json' }).end(file.body);
+  });
+  await new Promise(r => cdn.listen(0, '127.0.0.1', r));
+  servers.push(cdn);
+  const base = `http://127.0.0.1:${cdn.address().port}/`;
+  const fake = {
+    BlobNotFoundError, BlobPreconditionFailedError,
+    async head(pathname) { const f = files.get(pathname); if (!f) throw new BlobNotFoundError(); return { url: base + pathname, etag: f.etag }; },
+    async get() { throw new Error('get() is only for private stores'); },
+    async put(pathname, body, options) {
+      const f = files.get(pathname);
+      if (options.ifMatch && (clashes > 0 || !f || f.etag !== options.ifMatch)) { clashes = Math.max(0, clashes - 1); throw new BlobPreconditionFailedError(); }
+      if (f && !options.ifMatch && !options.allowOverwrite) throw new Error('already exists');
+      files.set(pathname, { body: String(body), etag: 'v' + ++version });
+      return {};
+    },
+    async list({ prefix }) { return { blobs: [...files.keys()].filter(k => k.startsWith(prefix)).map(pathname => ({ pathname })), hasMore: false }; },
+    async del(pathnames) { for (const p of [].concat(pathnames)) files.delete(p); }
+  };
+  const s = blobStore(async () => fake);
+  const rec = name => ({ key: name + '.example', url: `https://${name}.example/`, name, about: '', links: [], seen: new Date().toISOString() });
+  const names = async () => (await s.getGraph()).sites.map(x => x.name).sort();
+
+  assert.deepEqual(await names(), [], 'an empty store reads as an empty graph');
+  await s.update(g => merge(g, [rec('a')]));
+  await s.update(g => merge(g, [rec('b')]));
+  assert.deepEqual(await names(), ['a', 'b'], 'the second save works too');
+  clashes = 10;
+  await s.update(g => merge(g, [rec('c')]));
+  assert.deepEqual(await names(), ['a', 'b', 'c'], 'a save that keeps clashing still lands');
+  await s.addSeed('https://a.example/');
+  await s.addSeed('https://a.example/');
+  assert.deepEqual(await s.listSeeds(), ['https://a.example/']);
+  await s.removeSeeds(new Set(['a.example']));
+  assert.deepEqual(await s.listSeeds(), []);
 });

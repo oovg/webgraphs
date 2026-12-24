@@ -52,9 +52,15 @@ export default {
       .filter(r => r.status === 'ok')
       .map(r => r.record);
 
-    const data = store();
-    const { before } = await data.update(graph => merge(graph, [site, ...neighbours]));
-    await data.addSeed(site.url);
+    let before;
+    try {
+      const data = store();
+      ({ before } = await data.update(graph => merge(graph, [site, ...neighbours])));
+      await data.addSeed(site.url);
+    } catch (error) {
+      console.error('add: could not save the graph', error);
+      return json({ error: "The explorer read your file but couldn't save it just now. Try again in a minute." }, 500);
+    }
 
     const mutual = site.links.filter(link => neighbours.some(n => n.key === link.key && n.links.some(l => l.key === site.key))).length;
     return json({
