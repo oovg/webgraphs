@@ -1,5 +1,8 @@
-// The map: every site on the webgraph as a square, the links between them, and a walk through them.
-import { analyse, pickWeighted } from './webgraph.js';
+// The map: every site on the webgraph as a square, the links between them, and a walk through them,
+// seen from one site's point of view, filtered, and played back through time.
+import { analyse, pickWeighted, homeOf, keyOf } from './webgraph.js';
+import { vouched, hopsFrom, REACH } from './trust.js';
+import { copyButton, copyText, fillCode } from './ui.js';
 
 const d3 = window.d3;
 const HOODS = ['#4d5bff', '#ff6a2b', '#21d07a', '#ff4fc3', '#ffd23f', '#26c6ff', '#a77bff', '#ff5d73', '#c3ef3c', '#3de0cf'];
@@ -16,7 +19,8 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const narrow = matchMedia('(max-width: 720px)');
 const $ = id => document.getElementById(id);
 
-let graph = { generated: null, sites: [] };
+let full = { generated: null, sites: [], down: {} };   // the graph as read from the server
+let view = { sites: [] };                               // what's on the map right now
 let A = analyse([]);
 let nodes = [], edges = [], byKey = new Map(), guests = new Map();
 let selected = null, hovered = null, dragging = null, trail = [];
@@ -25,6 +29,18 @@ let mode = 'live', panelMode = null;
 let transform = d3.zoomIdentity;
 let W = 0, H = 0, dpr = 1;
 let selectedAt = 0, pulse = null;
+
+// Whose point of view the map is seen from, and how far trust reaches from there.
+const DEFAULT_LENS = document.querySelector('meta[name="webgraphs-lens"]')?.content || '';
+let lensKey = new URLSearchParams(location.search).get('from') ?? DEFAULT_LENS;
+let reach = 'wide';
+let trust = new Map(), hops = new Map(), hiddenCount = 0, lensMissing = false;
+// Filters. Hops and one-way change what's on the map; the rest light up the sites that match.
+const F = { hops: 0, oneway: false, gems: false, bridges: false, feed: false, lang: '', why: '', tag: '' };
+let match = null;
+let peerTags = new Map(), reasonsInto = new Map(), bridges = new Set(), hoodTopic = [];
+const known = new Map();      // previews that have arrived, for feeds of sites without a webgraph.txt
+let timeAt = null;            // a moment in the past, or null for now
 
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
@@ -88,22 +104,80 @@ const sim = d3.forceSimulation()
   .on('tick', requestDraw)
   .on('end', () => scanPictures());
 
+// ---- what's on the map ------------------------------------------------------------------
+// The graph at a moment in time, without links to sites that have stopped answering.
+const timeOfSite = site => Date.parse(site.added || site.seen || 0) || 0;
+const timeOfLink = (site, link) => Date.parse(link.since || site.added || site.seen || 0) || 0;
+function snapshot() {
+  const dead = new Set(Object.entries(full.down || {}).filter(([, d]) => d.count >= 2).map(([key]) => key));
+  const sites = [];
+  for (const site of full.sites) {
+    if (timeAt != null && timeOfSite(site) > timeAt) continue;
+    const links = site.links.filter(l => !dead.has(l.key) && (timeAt == null || timeOfLink(site, l) <= timeAt));
+    sites.push(links.length === site.links.length ? site : { ...site, links });
+  }
+  return sites;
+}
+
+// Seen from one site: only what its trust reaches, within so many links, with or without one-way links.
+function rebuildView() {
+  let sites = snapshot();
+  const everything = new Set(sites.flatMap(s => [s.key, ...s.links.map(l => l.key)]));
+  const lensHere = Boolean(lensKey) && sites.some(s => s.key === lensKey);
+  lensMissing = Boolean(lensKey) && !lensHere && mode === 'live';
+  trust = new Map(); hops = new Map();
+  let keep = null;
+  if (lensHere) {
+    hops = hopsFrom(sites, lensKey);
+    if (reach !== 'all') ({ keep, trust } = vouched(sites, lensKey, REACH[reach]));
+    if (F.hops) {
+      const near = [...hops].filter(([, d]) => d <= F.hops).map(([k]) => k);
+      keep = new Set(keep ? near.filter(k => keep.has(k)) : near);
+    }
+  }
+  if (keep) sites = sites.filter(s => keep.has(s.key)).map(s => ({ ...s, links: s.links.filter(l => keep.has(l.key)) }));
+  if (F.oneway) {
+    const lists = new Map(sites.map(s => [s.key, new Set(s.links.map(l => l.key))]));
+    sites = sites.map(s => ({ ...s, links: s.links.filter(l => lists.get(l.key)?.has(s.key)) }))
+      .filter(s => s.links.length || s.key === lensKey);
+  }
+  hiddenCount = everything.size - new Set(sites.flatMap(s => [s.key, ...s.links.map(l => l.key)])).size;
+  view = { sites };
+  build();
+  computeMatch();
+  describeView();
+}
+
+// Every site keeps its place on the map, even while history or a filter takes it off for a while.
+const memory = new Map();
 function build() {
-  A = analyse(graph.sites);
-  const old = new Map(nodes.map(n => [n.key, n]));
+  A = analyse(view.sites);
+  const old = memory;
+  const fresh = nodes.length === 0;
 
   // Every link is shown. Sites without a webgraph.txt of their own are known only
   // from the lists that name them: they're drawn as outlines and can't link back.
   guests = new Map();
-  for (const site of graph.sites) for (const link of site.links) {
-    if (A.byKey.has(link.key)) continue;
-    if (!guests.has(link.key)) guests.set(link.key, { key: link.key, url: link.url, name: link.name, guest: true, links: [], by: [] });
-    guests.get(link.key).by.push({ key: site.key, why: link.why });
+  peerTags = new Map();
+  reasonsInto = new Map();
+  for (const site of view.sites) for (const link of site.links) {
+    if (!A.byKey.has(link.key)) {
+      if (!guests.has(link.key)) guests.set(link.key, { key: link.key, url: link.url, name: link.name, guest: true, links: [], by: [] });
+      guests.get(link.key).by.push({ key: site.key, why: link.why, tags: link.tags });
+    }
+    // Topics come from the people who list a site, never from the site itself.
+    for (const tag of link.tags || []) {
+      const counts = peerTags.get(link.key) || new Map();
+      counts.set(tag, (counts.get(tag) || 0) + 1);
+      peerTags.set(link.key, counts);
+    }
+    if (link.why) reasonsInto.set(link.key, [...(reasonsInto.get(link.key) || []), link.why.toLowerCase()]);
   }
 
   const made = new Map();
   const place = (site, s, nearKeys) => {
     const n = old.get(site.key) || { key: site.key };
+    memory.set(site.key, n);
     n.site = site;
     n.guest = Boolean(site.guest);
     n.hood = A.hood.has(site.key) ? A.hood.get(site.key) : null;
@@ -115,14 +189,28 @@ function build() {
     made.set(site.key, n);
     return n;
   };
-  for (const site of graph.sites) place(site, 9 + Math.sqrt(A.mutual.get(site.key).size + A.incoming.get(site.key).size) * 3.4, [...A.out.get(site.key)]);
+  for (const site of view.sites) place(site, 9 + Math.sqrt(A.mutual.get(site.key).size + A.incoming.get(site.key).size) * 3.4, [...A.out.get(site.key)]);
   for (const g of guests.values()) place(g, 6 + Math.sqrt(g.by.length) * 2.2, g.by.map(b => b.key));
   nodes = [...made.values()];
   byKey = made;
-  if (selected) selected = byKey.get(selected.key) || null;
+  if (selected && !byKey.has(selected.key)) { selected = null; closePanel(); }
+  else if (selected) selected = byKey.get(selected.key);
+
+  // Bridges touch more than one neighbourhood; each neighbourhood is named by its commonest tag.
+  bridges = new Set();
+  for (const n of nodes) {
+    const around = new Set([...outOf(n.key), ...intoOf(n.key)].map(k => byKey.get(k)?.hood).filter(x => x != null));
+    if (n.hood != null) around.add(n.hood);
+    if (around.size >= 2) bridges.add(n.key);
+  }
+  hoodTopic = A.hoods.map(members => {
+    const counts = new Map();
+    for (const key of members) for (const [tag, c] of peerTags.get(key) || []) counts.set(tag, (counts.get(tag) || 0) + c);
+    return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+  });
 
   edges = [];
-  for (const site of graph.sites) for (const link of site.links) {
+  for (const site of view.sites) for (const link of site.links) {
     const mutual = A.isMutual(site.key, link.key);
     if (mutual && site.key > link.key) continue;
     edges.push({ source: site.key, target: link.key, mutual, guest: guests.has(link.key) });
@@ -130,20 +218,38 @@ function build() {
   sim.nodes(nodes);
   sim.force('link').links(edges);
   if (reduce) { sim.stop(); for (let i = 0; i < 300; i++) sim.tick(); requestDraw(); }
-  else sim.alpha(old.size ? 0.5 : 1).restart();
+  else sim.alpha(fresh ? 1 : 0.45).restart();
 
-  $('sites').replaceChildren(...nodes.map(n => h('option', { value: nameOf(n.site) }, n.key)));
-  const pairs = edges.filter(e => e.mutual).length;
-  const stat = (n, word, many) => h('span', {}, plural(n, word, many));
-  $('stats').replaceChildren(...[
-    mode === 'demo' ? h('span', { class: 'mute' }, 'example data') : null,
-    stat(graph.sites.length, 'site'),
-    guests.size ? stat(guests.size, 'linked site') : null,
-    stat(pairs, 'mutual link'),
-    stat(A.hoods.length, 'neighbourhood')].filter(Boolean));
-  const ago = graph.generated ? Math.max(0, Math.round((Date.now() - Date.parse(graph.generated)) / 3600000)) : null;
+  $('sites').replaceChildren(...[...(full.sites || [])].map(s => h('option', { value: s.key }, nameOf(s))));
+  const ago = full.generated ? Math.max(0, Math.round((Date.now() - Date.parse(full.generated)) / 3600000)) : null;
   $('crawled').textContent = mode === 'live' && ago != null ? `crawled ${ago < 1 ? 'within the hour' : ago + ' h ago'}` : '';
   if (mode === 'live' && nodes.length) $('note').hidden = true;
+  if (selected && panelMode === 'site') renderSite();
+}
+
+// The line at the top of the view box, and the notes under the lens.
+function describeView() {
+  const pairs = edges.filter(e => e.mutual).length;
+  const stat = (n, word, many) => h('span', {}, plural(n, word, many));
+  const lens = lensKey && !lensMissing ? byKey.get(lensKey) : null;
+  const filters = ['gems', 'bridges', 'feed', 'lang', 'why', 'tag'].filter(k => F[k]).length + (F.hops ? 1 : 0) + (F.oneway ? 1 : 0);
+  $('stats').replaceChildren(...[
+    mode === 'demo' ? h('span', { class: 'mute' }, 'example data') : null,
+    h('span', {}, lens ? `from ${nameOf(lens.site)}` : 'everything'),
+    stat(view.sites.length, 'site'),
+    guests.size ? stat(guests.size, 'linked site') : null,
+    stat(pairs, 'mutual link'),
+    stat(A.hoods.length, 'neighbourhood'),
+    filters ? h('span', { class: 'on' }, plural(filters, 'filter') + ' on') : null].filter(Boolean));
+  const note = $('lens-note');
+  note.replaceChildren();
+  if (lensMissing) note.append(`${lensKey} isn’t on the map yet, so you’re seeing everything.`);
+  else if (hiddenCount && reach !== 'all') note.append(`${plural(hiddenCount, 'site')} hidden: nothing seen from here vouches for ${hiddenCount === 1 ? 'it' : 'them'}. `, h('button', { class: 'lk', type: 'button', onclick: () => setReach('all') }, 'show all'));
+  else if (hiddenCount) note.append(`${plural(hiddenCount, 'site')} more than ${plural(F.hops, 'link')} away.`);
+  $('shown').textContent = match ? `${plural(match.size, 'site')} match` : '';
+  if (document.activeElement !== $('lens')) $('lens').value = lensKey || '';
+  describeTopics();
+  describeLanguages();
 }
 
 // ---- drawing --------------------------------------------------------------------------
@@ -226,7 +332,8 @@ function draw() {
     const a = e.source, b = e.target;
     if (a.x == null || b.x == null) continue;
     const lit = lead && (a === lead || b === lead);
-    ctx.globalAlpha = lead ? (lit ? 0.95 : 0.06) : e.mutual ? 0.5 : 0.26;
+    const quiet = match && !(match.has(a.key) && match.has(b.key));
+    ctx.globalAlpha = lead ? (lit ? 0.95 : 0.06) : quiet ? 0.05 : e.mutual ? 0.5 : 0.26;
     ctx.strokeStyle = C.signal;
     ctx.lineWidth = (e.mutual ? (lit ? 2 : 1.2) : 1) * px;
     ctx.setLineDash(e.mutual ? [] : [4 * px, 4 * px]);
@@ -270,7 +377,8 @@ function draw() {
   const share = pictureShare(k);
   for (const n of nodes) {
     if (n.x == null) continue;
-    const base = focus && !focus.has(n.key) ? 0.2 : 1;
+    // Hover or selection lights a site's neighbours; otherwise filters light the sites that match.
+    const base = focus ? (focus.has(n.key) ? 1 : 0.2) : match ? (match.has(n.key) ? 1 : 0.14) : 1;
     const half = n.s / 2, x = n.x - half, y = n.y - half;
     const img = share > 0 ? pictureOf(n) : null;
     ctx.globalAlpha = base;
@@ -343,7 +451,8 @@ function labels(k, px, focus) {
   for (const n of order) {
     const r = rank(n, focus);
     if (focus && !focus.has(n.key) && n !== hovered) continue;
-    if (!focus && !all && r < 3 && n.s < big) continue;
+    if (!focus && match) { if (!match.has(n.key) && n !== hovered) continue; }
+    else if (!focus && !all && r < 3 && n.s < big) continue;
     const label = nameOf(n.site);
     const w = ctx.measureText(label).width;
     const top = n.y + n.s / 2 + (n === selected ? 11 : 4) * px;
@@ -380,7 +489,7 @@ function previewOf(key, urgent = false) {
     const forget = () => { previews.delete(key); return null; };
     const job = () => fetch('/api/preview?key=' + encodeURIComponent(key))
       .then(r => (r.status === 429 || r.status >= 500 ? forget() : r.json().catch(forget)))
-      .then(d => (d && d.ok ? d : null))
+      .then(d => { if (d && d.ok) { known.set(key, d); return d; } return null; })
       .catch(forget);
     previews.set(key, urgent ? job() : limited(job));
   }
@@ -514,17 +623,17 @@ function flyTo(n) {
 }
 
 // ---- choosing and walking -------------------------------------------------------------------
-function select(n, { push = false, from = null } = {}) {
+function select(n, { push = false, from = null, auto = false } = {}) {
   if (push && selected && selected !== n) trail.push(selected.key);
   if (trail.length > 60) trail.shift();
   if (from && n && from !== n && (outOf(from.key).has(n.key) || outOf(n.key).has(from.key)) && !reduce) pulse = { a: from, b: n, at: performance.now(), ms: 750 };
   selected = n;
   selectedAt = performance.now();
-  history.replaceState(null, '', n ? '?site=' + encodeURIComponent(n.key) : location.pathname);
+  syncUrl();
   if (n) {
     seen.add(n.key);
     // The key opens on a first visit and folds itself away once you start exploring.
-    if (!keyPref) { keyPref = 'closed'; setKey(false); }
+    if (!keyPref && !auto) { keyPref = 'closed'; setKey(false); }
     wantPicture(n, true);
     renderSite();
     openPanel('site');
@@ -543,10 +652,11 @@ function walk(kind) {
     toast(kind === 'nearby' ? 'No mutual links from here yet. Try further.' : 'Every link from here is mutual. Try nearby.');
     return;
   }
-  // Prefer somewhere new, then anywhere but where you just were.
-  const unseen = options.filter(k => !seen.has(k));
+  // Prefer sites that match the filters, then somewhere new, then anywhere but where you just were.
+  const matching = match ? options.filter(k => match.has(k)) : [];
+  const unseen = (matching.length ? matching : options).filter(k => !seen.has(k));
   const notBack = options.filter(k => k !== last);
-  const pool = unseen.length ? unseen : notBack.length ? notBack : options;
+  const pool = unseen.length ? unseen : matching.length ? matching : notBack.length ? notBack : options;
   const to = pickWeighted(pool, k => A.weight(here, k));
   const why = selected.site.links.find(l => l.key === to)?.why;
   const from = selected;
@@ -559,12 +669,21 @@ function back() {
   if (k && byKey.has(k)) select(byKey.get(k), { from: selected });
   else toast('This is where you started.');
 }
-function randomStart() {
-  const sites = nodes.filter(n => !n.guest);
+function randomStart(auto = false) {
+  const sites = nodes.filter(n => !n.guest && (!match || match.has(n.key)));
   const fresh = sites.filter(n => !seen.has(n.key));
   const pool = fresh.length ? fresh : sites;
-  if (pool.length) select(pool[Math.floor(Math.random() * pool.length)], { push: true });
+  if (pool.length) select(pool[Math.floor(Math.random() * pool.length)], { push: true, auto: auto === true });
 }
+// The address keeps the selected site and, if it isn't the default, the point of view, so a view can be shared.
+function syncUrl() {
+  const q = new URLSearchParams();
+  if (lensKey !== DEFAULT_LENS) q.set('from', lensKey || '');
+  if (selected) q.set('site', selected.key);
+  const query = q.toString();
+  history.replaceState(null, '', query ? '?' + query : location.pathname);
+}
+
 // Clicking open space clears everything clicked so far, and leaves the view where it is.
 function reset() {
   trail = [];
@@ -584,6 +703,7 @@ function toast(content) {
   toastTimer = setTimeout(() => el.classList.remove('on'), 4200);
 }
 
+
 // ---- the panel ---------------------------------------------------------------------------------
 const panel = $('panel');
 function openPanel(kind) {
@@ -598,54 +718,75 @@ function closePanel() {
   document.body.classList.remove('panel-open');
   panel.inert = true;
 }
-$('panel-x').addEventListener('click', () => {
-  if (panelMode === 'add' && selected) { renderSite(); panelMode = 'site'; }
-  else if (panelMode === 'add') closePanel();
+// Closing the add form or the list goes back to the open site, if there is one.
+function closeSidePanel() {
+  if (panelMode !== 'site' && selected) { renderSite(); openPanel('site'); }
+  else if (panelMode !== 'site') closePanel();
   else reset();
-});
+}
+$('panel-x').addEventListener('click', closeSidePanel);
 
 const dot = n => h('span', { class: 'dot', style: n.guest ? `border:1px solid ${C.guest}` : `background:${colourOf(n)}` });
 const goTo = (key, label) => h('button', {
   class: 'lk' + (seen.has(key) ? ' seen' : ''), type: 'button', title: byKey.get(key)?.site.url,
   onclick: () => select(byKey.get(key), { push: true, from: selected })
 }, label || nameOf(byKey.get(key).site));
-// One line of a webgraph.txt: [Name](address): why
-const line = (glyph, cls, key, why, tag) => h('div', { class: 'ln ' + cls },
+const tagButtons = tags => tags.map(tag => h('button', {
+  class: 'tag-b', type: 'button', 'aria-pressed': String(F.tag === tag), onclick: () => setTag(F.tag === tag ? '' : tag)
+}, '#' + tag));
+// One line of a webgraph.txt: [Name](address): why #tags
+const line = (glyph, cls, key, why, tags, note) => h('div', { class: 'ln ' + cls },
   h('span', { class: 'g' }, glyph),
   h('span', {}, h('span', { class: 'g' }, '['), goTo(key), h('span', { class: 'g' }, `](${hostOf(byKey.get(key).site.url)})`),
-    why ? h('span', { class: 'why' }, ': ' + why) : null, tag ? h('span', { class: 'tag' }, '  ' + tag) : null));
+    why ? h('span', { class: 'why' }, ': ' + why) : null,
+    tags?.length ? h('span', { class: 'tags-in' }, ' ', tags.map(t => '#' + t).join(' ')) : null,
+    note ? h('span', { class: 'tag' }, '  ' + note) : null));
 const walkButton = (label, keyName, fn) => h('button', { class: 'btn', type: 'button', onclick: fn, 'aria-keyshortcuts': keyName }, label, h('kbd', {}, keyName));
+const when = t => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+const feedOf = n => n.site.feed || known.get(n.key)?.feed || null;
 
 function renderSite() {
   const n = selected, site = n.site, key = n.key;
   const host = hostOf(site.url);
+  const tags = [...(peerTags.get(key) || [])].sort((a, b) => b[1] - a[1]).map(([t]) => t).slice(0, 8);
+  const lens = lensKey && !lensMissing ? byKey.get(lensKey) : null;
+  const away = lens && hops.has(key) && key !== lensKey ? `${plural(hops.get(key), 'link')} from ${nameOf(lens.site)}` : null;
+  const listed = inList(key);
+  const feed = feedOf(n);
   const parts = [
     h('div', { class: 'pv none', id: 'pv' }),
     h('p', { class: 'host', id: 'p-host' }, dot(n), h('span', {}, host)),
     h('h2', { class: 'title wide', id: 'p-title' }, nameOf(site)),
     h('p', { class: 'desc', id: 'p-desc' }, site.about || ''),
-    mode === 'live' ? h('p', { class: 'wait', id: 'p-wait' }, 'Reading the preview…') : null,
+    mode === 'live' && !known.has(key) ? h('p', { class: 'wait', id: 'p-wait' }, 'Reading the preview…') : null,
     h('div', { class: 'acts' },
-      h('a', { class: 'btn go', href: site.url, target: '_blank', rel: 'noopener nofollow', 'aria-label': `Visit ${host} (opens in a new tab)` }, 'visit site'))
+      h('a', { class: 'btn go', href: site.url, target: '_blank', rel: 'noopener nofollow', 'aria-label': `Visit ${host} (opens in a new tab)` }, 'visit site'),
+      h('button', { class: 'btn', type: 'button', 'aria-pressed': String(listed), onclick: () => { toggleList(n); renderSite(); } }, listed ? 'in your list' : '+ list'),
+      h('span', { id: 'p-feed' }, feed ? followButton(feed) : null),
+      !n.guest && key !== lensKey ? h('button', { class: 'btn', type: 'button', onclick: () => setLens(key) }, 'see from here') : null),
+    tags.length ? h('p', { class: 'tagline' }, h('span', { class: 'mute' }, 'tagged '), tagButtons(tags)) : null
   ];
 
   if (n.guest) {
     parts.push(
       h('div', { class: 'walk' }, walkButton('back', 'b', back), walkButton('random', 'r', randomStart)),
-      h('p', { class: 'facts' }, h('span', {}, 'no webgraph.txt yet'), h('span', {}, `listed by ${site.by.length}`)),
+      h('p', { class: 'facts' }, h('span', {}, 'no webgraph.txt yet'), h('span', {}, `listed by ${site.by.length}`), away ? h('span', {}, away) : null),
       h('div', { class: 'file' },
         h('div', { class: 'path' }, h('span', {}, `${host}/webgraph.txt`), h('span', {}, 'not found')),
-        h('div', { class: 'lines' }, site.by.map(b => line('<-', '', b.key, b.why)))));
+        h('div', { class: 'lines' }, site.by.filter(b => byKey.has(b.key)).map(b => line('<-', '', b.key, b.why, b.tags)))));
   } else {
     const mutual = A.mutual.get(key).size;
     const oneWay = site.links.length - [...outOf(key)].filter(k => A.isMutual(key, k)).length;
     const listedBy = [...A.incoming.get(key)].filter(k => !A.isMutual(key, k));
     const hood = n.hood != null ? A.hoods[n.hood] : null;
+    const topic = n.hood != null && hoodTopic[n.hood] ? ` (${hoodTopic[n.hood]})` : '';
     parts.push(
       h('div', { class: 'walk' }, walkButton('nearby', 'n', () => walk('nearby')), walkButton('further', 'f', () => walk('further')), walkButton('back', 'b', back)),
       h('p', { class: 'facts' },
-        h('span', {}, hood ? h('span', { class: 'sw', style: `background:${colourOf(n)}` }) : null, hood ? `neighbourhood of ${hood.length}` : 'no neighbourhood yet'),
-        h('span', {}, `${mutual} mutual`), h('span', {}, `${oneWay} one-way`), h('span', {}, `listed by ${A.incoming.get(key).size}`)),
+        h('span', {}, hood ? h('span', { class: 'sw', style: `background:${colourOf(n)}` }) : null, hood ? `neighbourhood of ${hood.length}${topic}` : 'no neighbourhood yet'),
+        h('span', {}, `${mutual} mutual`), h('span', {}, `${oneWay} one-way`), h('span', {}, `listed by ${A.incoming.get(key).size}`),
+        away ? h('span', {}, away) : null,
+        site.added ? h('span', {}, `on the map since ${when(site.added)}`) : null),
       h('div', { class: 'file' },
         h('div', { class: 'path' }, h('span', {}, `${host}/webgraph.txt`), h('span', {}, plural(site.links.length, 'link'))),
         h('div', { class: 'lines' },
@@ -653,14 +794,14 @@ function renderSite() {
           site.about ? h('div', { class: 'ln' }, h('span', { class: 'g' }, '>'), h('span', { class: 'why' }, site.about)) : null,
           site.links.filter(l => byKey.has(l.key)).map(l => {
             const m = A.isMutual(key, l.key);
-            return line(m ? '<>' : '->', m ? 'm' : '', l.key, l.why, guests.has(l.key) ? 'no webgraph.txt yet' : '');
+            return line(m ? '<>' : '->', m ? 'm' : '', l.key, l.why, l.tags, guests.has(l.key) ? 'no webgraph.txt yet' : '');
           }))),
       listedBy.length ? h('p', { class: 'sub' }, 'Also listed by') : null,
       listedBy.length ? h('div', { class: 'file' }, h('div', { class: 'lines' }, listedBy.map(k => line('<-', '', k)))) : null);
   }
   $('panel-body').replaceChildren(...parts.filter(Boolean));
-  panel.scrollTop = 0;
-  previewOf(key, true).then(p => { if (selected === n && panelMode === 'site') fillPreview(n, p); });
+  if (known.has(key)) fillPreview(n, known.get(key));
+  else previewOf(key, true).then(p => { if (selected === n && panelMode === 'site') fillPreview(n, p); });
 }
 
 function fillPreview(n, p) {
@@ -681,16 +822,25 @@ function fillPreview(n, p) {
     const icon = h('img', { referrerpolicy: 'no-referrer', alt: '', width: 14, height: 14, onerror: e => e.target.replaceWith(dot(n)), src: p.icon });
     $('p-host').firstChild.replaceWith(icon);
   }
+  if (p.feed && !$('p-feed').childNodes.length) $('p-feed').append(followButton(p.feed));
+}
+
+// Following a site means putting its feed in a feed reader, so the button copies the feed's address.
+function followButton(feed) {
+  return h('button', {
+    class: 'btn', type: 'button', title: feed,
+    onclick: async () => toast((await copyText(feed)) ? 'Feed address copied. Paste it into your feed reader.' : feed)
+  }, 'follow');
 }
 
 // ---- adding a site ------------------------------------------------------------------------------
 $('add-open').addEventListener('click', () => {
   $('panel-body').replaceChildren($('add-template').content.cloneNode(true));
+  fillCode($('panel-body'));
   panel.scrollTop = 0;
   openPanel('add');
   $('add').addEventListener('submit', addSite);
   $('url').addEventListener('input', () => { if ($('add-msg').classList.contains('bad')) { $('add-msg').textContent = ''; $('add-msg').className = 'msg'; } });
-  setTimeout(() => $('url')?.focus({ preventScroll: true }), 350);
 });
 
 async function addSite(e) {
@@ -706,20 +856,237 @@ async function addSite(e) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) throw new Error(data.error || 'The explorer’s server didn’t answer. Try again in a moment.');
     const fresh = new Map([data.site, ...data.neighbours].map(s => [s.key, s]));
-    graph = { ...graph, sites: [...graph.sites.filter(s => !fresh.has(s.key)), ...fresh.values()] };
+    full = { ...full, sites: [...full.sites.filter(s => !fresh.has(s.key)), ...fresh.values()] };
     if (mode !== 'live') { mode = 'live'; $('note').hidden = true; }
-    build();
+    rebuildView();
     const n = data.site.links.length;
-    toast(`${data.isNew ? 'Added' : 'Refreshed'} ${data.site.key}: ${plural(n, 'link')}, ${data.mutual} mutual.`);
-    // The shared copy of the graph is cached for a few minutes, so whoever just added a site reads a fresh one for a while.
-    try { localStorage.setItem('webgraphs-fresh-until', String(Date.now() + 15 * 60 * 1000)); } catch {}
-    setTimeout(() => select(byKey.get(data.site.key), { push: true }), reduce ? 0 : 500);
+    const shown = byKey.has(data.site.key);
+    toast(`${data.isNew ? 'Added' : 'Refreshed'} ${data.site.key}: ${plural(n, 'link')}, ${data.mutual} mutual.${shown ? '' : ' It’s hidden from this point of view until a site here lists it.'}`);
+    try { localStorage.setItem('webgraphs-fresh-until', String(Date.now() + 2 * 60 * 1000)); } catch {}
+    if (shown) setTimeout(() => select(byKey.get(data.site.key), { push: true }), reduce ? 0 : 500);
+    else go.disabled = false;
   } catch (error) {
     msg.className = 'msg bad';
     msg.textContent = error.message.includes('fetch') ? 'Couldn’t reach the explorer’s server.' : error.message;
     go.disabled = false;
   }
 }
+
+// ---- your own list -----------------------------------------------------------------------------------
+// Collect sites while exploring, give each a reason and tags, and copy the result as a webgraph.txt.
+let list = { name: '', about: '', items: [] };
+try { list = { ...list, ...JSON.parse(localStorage.getItem('webgraphs-list') || '{}') }; } catch {}
+const saveList = () => {
+  try { localStorage.setItem('webgraphs-list', JSON.stringify(list)); } catch {}
+  $('list-count').textContent = list.items.length ? `\u00a0${list.items.length}` : '';
+};
+saveList();
+const inList = key => list.items.some(i => i.key === key);
+const oneLine = text => String(text || '').replace(/[\r\n]+/g, ' ').trim();
+const cleanTags = text => [...new Set([...String(text || '').matchAll(/#?(\p{L}[\p{L}\p{N}_-]{0,31})/gu)].map(m => m[1].toLowerCase()))].slice(0, 8);
+
+// Suggested tags: what the site suggests for itself, then what others have tagged it.
+function suggestedTags(key) {
+  const own = full.sites.find(s => s.key === key)?.suggests || [];
+  const others = [...(peerTags.get(key) || [])].sort((a, b) => b[1] - a[1]).map(([t]) => t);
+  return [...new Set([...own, ...others])].slice(0, 6);
+}
+function toggleList(n) {
+  if (inList(n.key)) list.items = list.items.filter(i => i.key !== n.key);
+  else list.items.push({ key: n.key, name: nameOf(n.site), url: n.site.url, why: '', tags: [] });
+  saveList();
+  toast(inList(n.key) ? `Added ${nameOf(n.site)} to your list.` : `Removed ${nameOf(n.site)} from your list.`);
+}
+function listText() {
+  const head = [`# ${oneLine(list.name) || 'Your site'}`, `> ${oneLine(list.about) || 'One line about what your site is.'}`];
+  const lines = list.items.map(i => {
+    const name = oneLine(i.name).replace(/[[\]]/g, '');
+    const rest = [oneLine(i.why), ...i.tags.map(t => '#' + t)].filter(Boolean).join(' ');
+    return `- [${name}](${i.url})${rest ? ': ' + rest : ''}`;
+  });
+  return [...head, '', ...lines, '', `Part of a webgraph: ${location.origin}/`].join('\n');
+}
+
+$('list-open').addEventListener('click', () => { renderList(); panel.scrollTop = 0; openPanel('list'); });
+function renderList() {
+  const pre = h('pre', { class: 'lines' }, listText());
+  const refresh = () => { pre.textContent = listText(); saveList(); };
+  const field = (label, value, set, placeholder) => {
+    const id = 'l-' + label.replace(/\W+/g, '-');
+    return h('div', { class: 'field' }, h('label', { for: id }, label),
+      h('input', { id, type: 'text', value, placeholder, spellcheck: 'false', oninput: e => { set(e.target.value); refresh(); } }));
+  };
+  const items = list.items.map(item => {
+    const tagsInput = h('input', { type: 'text', value: item.tags.map(t => '#' + t).join(' '), placeholder: '#tags', 'aria-label': `Tags for ${item.name}`, spellcheck: 'false',
+      oninput: e => { item.tags = cleanTags(e.target.value); refresh(); } });
+    const suggestions = suggestedTags(item.key).filter(t => !item.tags.includes(t));
+    return h('li', { class: 'item' },
+      h('div', { class: 'item-head' },
+        byKey.has(item.key) ? goTo(item.key, item.name) : h('span', {}, item.name),
+        h('span', { class: 'g' }, hostOf(item.url)),
+        h('button', { class: 'lk rm', type: 'button', 'aria-label': `Remove ${item.name}`, onclick: () => { list.items = list.items.filter(i => i !== item); saveList(); renderList(); } }, 'remove')),
+      h('input', { type: 'text', value: item.why, placeholder: 'why you’d send people there', 'aria-label': `Reason for ${item.name}`,
+        oninput: e => { item.why = e.target.value; refresh(); } }),
+      tagsInput,
+      suggestions.length ? h('p', { class: 'suggest' }, h('span', { class: 'mute' }, 'suggested '), suggestions.map(t => h('button', {
+        class: 'tag-b', type: 'button', onclick: () => { item.tags = [...item.tags, t].slice(0, 8); refresh(); renderList(); }
+      }, '#' + t))) : null);
+  });
+  const extra = h('input', { type: 'text', inputmode: 'url', placeholder: 'https://any-site.example/', 'aria-label': 'Add any site by its address' });
+  $('panel-body').replaceChildren(h('div', { class: 'add mylist' },
+    h('h2', { class: 'wide' }, 'Your list'),
+    h('p', { class: 'fine' }, 'Collect sites as you explore with “+ list”, say why each is worth a visit, and tag them. Then copy the file and publish it on your site as webgraph.txt. It’s kept in this browser.'),
+    field('your site’s name', list.name, v => { list.name = v; }, 'Your site'),
+    field('one line about it', list.about, v => { list.about = v; }, 'One line about what your site is.'),
+    list.items.length ? h('ol', { class: 'items' }, items) : h('p', { class: 'fine' }, 'Your list is empty. Open a site on the map and press “+ list”.'),
+    h('form', { class: 'row', onsubmit: e => {
+      e.preventDefault();
+      try {
+        const url = homeOf(extra.value);
+        const key = keyOf(url);
+        if (!inList(key)) list.items.push({ key, name: byKey.get(key) ? nameOf(byKey.get(key).site) : hostOf(url), url, why: '', tags: [] });
+        saveList(); renderList();
+      } catch { extra.value = ''; extra.placeholder = 'that doesn’t look like a web address'; }
+    } }, extra, h('button', { class: 'btn', type: 'submit' }, 'add')),
+    h('div', { class: 'file code' }, h('div', { class: 'path' }, h('span', {}, 'webgraph.txt'), copyButton(() => pre.textContent)), pre),
+    list.items.length ? h('p', { class: 'fine' }, h('button', { class: 'lk', type: 'button', onclick: () => { list = { ...list, items: [] }; saveList(); renderList(); } }, 'clear the list')) : null));
+}
+
+// ---- the view: point of view, reach and filters ----------------------------------------------------------
+function setLens(key) {
+  lensKey = key;
+  rebuildView();
+  syncUrl();
+  if (selected) renderSite();
+  toast(key ? `Seeing the web from ${nameOf(byKey.get(key)?.site || { key })}.` : 'Seeing everything.');
+}
+function setReach(value) {
+  reach = value;
+  document.querySelector(`input[name=reach][value=${value}]`).checked = true;
+  rebuildView();
+}
+function setTag(tag) {
+  F.tag = tag;
+  computeMatch();
+  describeView();
+  if (selected && panelMode === 'site') renderSite();
+}
+
+function computeMatch() {
+  const tests = [];
+  if (F.gems) tests.push(n => intoOf(n.key).size === 1);
+  if (F.bridges) tests.push(n => bridges.has(n.key));
+  if (F.feed) tests.push(n => Boolean(feedOf(n)));
+  if (F.lang) tests.push(n => n.site.lang === F.lang);
+  if (F.tag) tests.push(n => peerTags.get(n.key)?.has(F.tag));
+  if (F.why) { const q = F.why.toLowerCase(); tests.push(n => (reasonsInto.get(n.key) || []).some(w => w.includes(q))); }
+  match = tests.length ? new Set(nodes.filter(n => tests.every(t => t(n))).map(n => n.key)) : null;
+  $('shown').textContent = match ? `${plural(match.size, 'site')} match` : '';
+  requestDraw();
+}
+
+// Topics: the tags people give the sites on the map, most used first.
+function describeTopics() {
+  const counts = new Map();
+  for (const tags of peerTags.values()) for (const tag of tags.keys()) counts.set(tag, (counts.get(tag) || 0) + 1);
+  const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 18).map(([t]) => t);
+  if (F.tag && !top.includes(F.tag)) top.unshift(F.tag);
+  $('f-tags-wrap').hidden = !top.length;
+  $('f-tags').replaceChildren(...tagButtons(top));
+}
+const langName = code => { try { return new Intl.DisplayNames(undefined, { type: 'language' }).of(code) || code; } catch { return code; } };
+function describeLanguages() {
+  const counts = new Map();
+  for (const site of view.sites) if (site.lang) counts.set(site.lang, (counts.get(site.lang) || 0) + 1);
+  const select = $('f-lang');
+  select.replaceChildren(h('option', { value: '' }, 'any'), ...[...counts].sort((a, b) => b[1] - a[1]).map(([code, n]) => h('option', { value: code }, `${langName(code)} (${n})`)));
+  if (F.lang && !counts.has(F.lang)) select.append(h('option', { value: F.lang }, langName(F.lang)));
+  select.value = F.lang;
+}
+
+$('view').addEventListener('submit', e => e.preventDefault());
+$('lens').addEventListener('change', e => {
+  const q = e.target.value.trim().toLowerCase();
+  if (!q) { setLens(null); return; }
+  const site = full.sites.find(s => s.key === q) || full.sites.find(s => nameOf(s).toLowerCase() === q) || full.sites.find(s => s.key.includes(q));
+  if (site) setLens(site.key);
+  else { e.target.value = lensKey || ''; toast(`No site with a webgraph.txt matches “${q}”.`); }
+});
+for (const radio of document.querySelectorAll('input[name=reach]')) radio.addEventListener('change', () => setReach(radio.value));
+$('f-hops').addEventListener('change', e => { F.hops = Number(e.target.value); rebuildView(); });
+$('f-oneway').addEventListener('change', e => { F.oneway = e.target.checked; rebuildView(); });
+for (const [id, key] of [['f-gems', 'gems'], ['f-bridges', 'bridges'], ['f-feed', 'feed']]) $(id).addEventListener('change', e => { F[key] = e.target.checked; computeMatch(); describeView(); });
+$('f-lang').addEventListener('change', e => { F.lang = e.target.value; computeMatch(); describeView(); });
+$('f-why').addEventListener('input', e => { F.why = e.target.value.trim(); computeMatch(); });
+$('f-why').addEventListener('change', describeView);
+$('f-clear').addEventListener('click', () => {
+  Object.assign(F, { hops: 0, oneway: false, gems: false, bridges: false, feed: false, lang: '', why: '', tag: '' });
+  for (const id of ['f-oneway', 'f-gems', 'f-bridges', 'f-feed']) $(id).checked = false;
+  $('f-hops').value = '0'; $('f-why').value = '';
+  reach = 'wide'; document.querySelector('input[name=reach][value=wide]').checked = true;
+  rebuildView();
+});
+
+// ---- history: the graph as it grew ---------------------------------------------------------------------
+// Uses the dates the explorer saw for itself: when each site joined, and when each link appeared.
+let playing = 0, historyFrom = 0, historyTo = 0;
+const historyBox = $('history'), range = $('h-range');
+function historySpan() {
+  const times = full.sites.map(timeOfSite).filter(Boolean);
+  historyFrom = times.length ? Math.min(...times) : Date.now();
+  historyTo = Math.max(Date.now(), historyFrom + 1);
+}
+function showMoment() {
+  const v = Number(range.value);
+  timeAt = v >= 1000 ? null : historyFrom + (historyTo - historyFrom) * v / 1000;
+  const t = timeAt ?? historyTo;
+  const close = historyTo - historyFrom < 3 * 86400000;
+  $('h-date').textContent = timeAt == null ? 'now' : new Date(t).toLocaleString(undefined, close ? { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } : { year: 'numeric', month: 'short', day: 'numeric' });
+  rebuildView();
+}
+let momentQueued = false;
+range.addEventListener('input', () => {
+  stopPlaying();
+  if (momentQueued) return;
+  momentQueued = true;
+  requestAnimationFrame(() => { momentQueued = false; showMoment(); });
+});
+function stopPlaying() { cancelAnimationFrame(playing); playing = 0; $('h-play').textContent = 'play'; }
+$('h-play').addEventListener('click', () => {
+  if (playing) { stopPlaying(); return; }
+  if (Number(range.value) >= 1000) range.value = '0';
+  $('h-play').textContent = 'pause';
+  const startValue = Number(range.value), started = performance.now(), ms = 12000 * (1 - startValue / 1000);
+  let last = 0;
+  const step = now => {
+    const v = Math.min(1000, startValue + (now - started) / ms * (1000 - startValue));
+    if (now - last > 110 || v >= 1000) { range.value = String(Math.round(v)); showMoment(); last = now; }
+    if (v < 1000) playing = requestAnimationFrame(step); else stopPlaying();
+  };
+  playing = requestAnimationFrame(step);
+});
+$('h-open').addEventListener('click', () => {
+  const open = historyBox.hidden;
+  if (!open) { $('h-close').click(); return; }
+  historySpan();
+  historyBox.hidden = false;
+  document.body.classList.add('history-open');
+  $('h-open').setAttribute('aria-pressed', 'true');
+  range.value = '1000';
+  showMoment();
+  if (selected) reset();
+  fit();
+  $('h-play').focus();
+});
+$('h-close').addEventListener('click', () => {
+  stopPlaying();
+  historyBox.hidden = true;
+  document.body.classList.remove('history-open');
+  $('h-open').setAttribute('aria-pressed', 'false');
+  range.value = '1000';
+  timeAt = null;
+  rebuildView();
+});
 
 // ---- the key, search and keys -----------------------------------------------------------------------
 const keyToggle = $('key-toggle');
@@ -737,16 +1104,17 @@ function find(q) {
   if (!q) return false;
   const n = byKey.get(q) || nodes.find(x => nameOf(x.site).toLowerCase() === q) || nodes.find(x => x.key.includes(q) || nameOf(x.site).toLowerCase().includes(q));
   if (n) select(n, { push: true });
+  else if (full.sites.some(s => s.key === q || s.key.includes(q))) toast('That site is hidden from this point of view. Set trust to “all” to see it.');
   return Boolean(n);
 }
 $('find').addEventListener('change', e => { if (find(e.target.value)) { e.target.value = ''; e.target.blur(); } });
 
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const typing = e.target.closest?.('input, textarea');
+  const typing = e.target.closest?.('input, textarea, select');
   if (e.key === 'Escape') {
     if (typing) { e.target.blur(); return; }
-    if (panelMode === 'add') { $('panel-x').click(); return; }
+    if (panelMode && panelMode !== 'site') { closeSidePanel(); return; }
     if (selected) reset();
     return;
   }
@@ -760,28 +1128,57 @@ window.addEventListener('resize', resize);
 resize();
 document.fonts?.ready.then(requestDraw);
 
+async function fetchGraph() {
+  let fresh = false;
+  try { fresh = Date.now() < Number(localStorage.getItem('webgraphs-fresh-until') || 0); } catch {}
+  return fetch(fresh ? '/api/graph?fresh=' + Date.now() : '/api/graph');
+}
+
 async function load() {
   const note = $('note');
-  let res = null, fresh = false;
-  try { fresh = Date.now() < Number(localStorage.getItem('webgraphs-fresh-until') || 0); } catch {}
-  try { res = await fetch(fresh ? '/api/graph?fresh=' + Date.now() : '/api/graph'); } catch {}
+  let res = null;
+  try { res = await fetchGraph(); } catch {}
   if (res && res.ok) {
-    graph = await res.json();
-    if (!graph.sites.length) {
+    full = await res.json();
+    if (!full.sites.length) {
       note.textContent = 'The map is empty so far. Add the first site with “+ add your site”.';
       note.hidden = false;
     }
   } else if (!res || res.status === 404) {
     // No server here (a local file or a static preview): show made-up example sites instead.
-    graph = await (await fetch('/assets/demo-graph.json')).json();
+    full = await (await fetch('/assets/demo-graph.json')).json();
     mode = 'demo';
   } else {
     note.textContent = 'The explorer’s server isn’t answering properly yet. If you run this site, check its function logs on Vercel.';
     note.hidden = false;
   }
-  build();
+  full.down ||= {};
+  rebuildView();
+  // Open the site in the address, or start somewhere random.
   const wanted = new URLSearchParams(location.search).get('site');
-  if (wanted && byKey.has(wanted)) setTimeout(() => select(byKey.get(wanted)), reduce ? 0 : 900);
-  else setTimeout(fit, reduce ? 0 : 1400);
+  setTimeout(() => {
+    if (wanted && byKey.has(wanted)) select(byKey.get(wanted), { auto: true });
+    else { fit(); setTimeout(() => randomStart(true), reduce ? 0 : 900); }
+  }, reduce ? 0 : 900);
 }
 load();
+
+// Sites other people add show up without a reload: the graph is read again every minute and a half.
+let lastRead = Date.now();
+async function refresh() {
+  if (mode !== 'live' || timeAt != null || document.visibilityState !== 'visible' || Date.now() - lastRead < 60000) return;
+  lastRead = Date.now();
+  try {
+    const res = await fetchGraph();
+    if (!res.ok) return;
+    const next = await res.json();
+    const before = new Set(full.sites.map(s => s.key));
+    const added = next.sites.filter(s => !before.has(s.key));
+    if (next.generated === full.generated && next.sites.length === full.sites.length && !added.length && JSON.stringify(next.sites) === JSON.stringify(full.sites)) return;
+    full = { ...next, down: next.down || {} };
+    rebuildView();
+    if (added.length) toast(added.length === 1 ? `New on the map: ${nameOf(added[0])}.` : `${added.length} new sites on the map.`);
+  } catch {}
+}
+setInterval(refresh, 90000);
+document.addEventListener('visibilitychange', refresh);

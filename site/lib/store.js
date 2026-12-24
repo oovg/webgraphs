@@ -61,8 +61,25 @@ export function blobStore(load = () => import('@vercel/blob')) {
       ...(etag ? { ifMatch: etag } : { allowOverwrite: true })
     });
   };
+  // Reading for display doesn't need the version tag, so after the first time it skips head()
+  // and reads the public file directly, which keeps reads cheap and lets them happen often.
+  let publicUrl = null;
+  const quick = async () => {
+    if (access === 'private') return (await read()).graph;
+    if (!publicUrl) {
+      const { head, BlobNotFoundError } = await sdk();
+      try { publicUrl = (await head('graph.json')).url; }
+      catch (error) { if (error instanceof BlobNotFoundError) return empty(); throw error; }
+    }
+    const url = new URL(publicUrl);
+    url.searchParams.set('v', Date.now().toString(36));
+    const response = await fetch(url, { cache: 'no-store' });
+    if (response.status === 404) { publicUrl = null; return empty(); }
+    if (!response.ok) throw new Error(`Reading graph.json failed: HTTP ${response.status}`);
+    return JSON.parse(await response.text());
+  };
   return {
-    async getGraph() { return (await read()).graph; },
+    getGraph: quick,
     async putGraph(graph) { await write(graph, null); },
     // Read, change and write the graph, retrying if someone else wrote it in between.
     // If writes keep clashing, write anyway: every record carries its own time and seed,

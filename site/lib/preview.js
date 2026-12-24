@@ -54,7 +54,10 @@ function bestIcon(icons) {
   return icons.sort((a, b) => score(b) - score(a))[0]?.href;
 }
 
+const FEED = /^application\/(rss\+xml|atom\+xml|feed\+json)$/i;
+
 export function parsePreview(html, base) {
+  const lang = (attributes((String(html).match(/<html\b[^>]*>/i) || [''])[0]).lang || '').toLowerCase().match(/^[a-z]{2,3}/)?.[0] || '';
   let head = String(html).slice(0, 600_000)
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1\s*>/gi, '');
@@ -68,9 +71,11 @@ export function parsePreview(html, base) {
     if (name && a.content && !(name in meta)) meta[name] = a.content;
   }
   const icons = [];
+  let feed = null;
   for (const [tag] of head.matchAll(/<link\b[^>]*>/gi)) {
     const a = attributes(tag);
     const rel = (a.rel || '').toLowerCase().split(/\s+/);
+    if (!feed && a.href && rel.includes('alternate') && FEED.test((a.type || '').trim())) feed = absolute(a.href, base);
     if (a.href && (rel.includes('icon') || rel.includes('apple-touch-icon'))) {
       icons.push({ href: a.href, apple: rel.includes('apple-touch-icon'), sizes: a.sizes || '', type: a.type || '' });
     }
@@ -84,7 +89,9 @@ export function parsePreview(html, base) {
     siteName: clean(pick('og:site_name', 'application-name'), 100),
     image: absolute(pick('og:image:secure_url', 'og:image', 'og:image:url', 'twitter:image', 'twitter:image:src'), base),
     imageAlt: clean(pick('og:image:alt', 'twitter:image:alt'), 200),
-    icon: absolute(bestIcon(icons), base) || absolute('/favicon.ico', base)
+    icon: absolute(bestIcon(icons), base) || absolute('/favicon.ico', base),
+    lang,
+    feed
   };
 }
 

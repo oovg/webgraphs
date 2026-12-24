@@ -69,6 +69,12 @@ code{font:inherit;color:var(--ink)}
 .join .n{font-size:40px;line-height:.9;color:var(--signal)}
 .join h3{font-stretch:112.5%;font-weight:700;font-size:15px}
 .join p{margin:6px 0 10px;color:var(--mute)}
+.join .code{margin-top:40px;max-width:900px}
+.code pre{margin:0;padding:14px 16px 16px;font:inherit;font-size:12px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.code .path{align-items:center}
+.copy{all:unset;cursor:pointer;color:var(--signal);font-size:11px}
+.copy:hover{color:var(--ink)}
+.copy:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
 
 .foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding-top:28px;padding-bottom:40px;border-top:1px solid var(--rule);font-size:11px;color:var(--faint)}
 .foot a{margin-left:16px}

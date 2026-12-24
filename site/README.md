@@ -2,7 +2,12 @@
 
 The website for the [Webgraphs protocol](../README.md): a map of every site that publishes a `webgraph.txt`, and a page about the protocol.
 
-- **`/`** is the map, full screen. Each site is a square, coloured by neighbourhood, or an outline if it has no `webgraph.txt` yet. Zoom in and the squares show each site's preview picture. Click a site to see its preview and its list, walk with nearby, further and back (or the keys n, f and b), drag sites around, and click open space to start over. Add your own site from the same panel.
+- **`/`** is the map, full screen. Each site is a square, coloured by neighbourhood, or an outline if it has no `webgraph.txt` yet. Zoom in and the squares show each site's preview picture. Click a site to see its preview and its list, walk with nearby, further and back (or the keys n, f and b), drag sites around, and click open space to start over. It opens on a random site.
+  - **Seen from a site.** The map shows the web from one site's point of view: webgraphs.net by default (set in a `<meta name="webgraphs-lens">` tag in `index.html`), any site you pick, or everything. Sites that nothing in view vouches for are hidden, using the method in the spec's "Seeing from somewhere". The address keeps the point of view (`?from=`), so a view can be shared.
+  - **Filters:** how far trust reaches, within so many links, hide one-way links, hidden gems (listed by one site), bridges between neighbourhoods, has a feed, language, words in the reasons, and topics from the tags people give each other.
+  - **History** plays back how the graph grew, with a scrubber, from the dates the explorer saw for itself.
+  - **Your list** collects sites as you explore, with a reason and tags for each, and writes a `webgraph.txt` to copy.
+  - **Follow** copies a site's feed address for a feed reader.
 - **`/about`** tells where webgraphs come from, has a playground where you build a small webgraph and watch your `webgraph.txt` being written, and explains how to join.
 - **`/explorer`**, the map's old address, forwards to `/`.
 
@@ -17,7 +22,9 @@ It runs on Vercel's free (Hobby) plan: static pages, four small functions, and a
 | `public/assets/explorer.js`, `map.css` | The map. |
 | `public/assets/about.js`, `about.css` | The about page and its playground, which uses the same protocol rules as the map. |
 | `public/assets/webgraph.js` | The protocol rules (addresses, parsing, mutual links, neighbourhoods, weights), shared by the pages and the server. |
-| `api/graph.js` | `GET /api/graph`: the whole graph as JSON, cached at the edge for 10 minutes and open to anyone (CORS `*`). |
+| `public/assets/trust.js` | Seeing the graph from one site: personalized PageRank, the vouched-for sites, and hops. |
+| `public/webgraph.txt` | webgraphs.net's own list. |
+| `api/graph.js` | `GET /api/graph`: the whole graph as JSON, cached at the edge for 30 seconds and open to anyone (CORS `*`). |
 | `api/add.js` | `POST /api/add` with `{"url": "..."}`: reads that site's `webgraph.txt` and its neighbours' files straight away, and adds them. |
 | `api/preview.js` | `GET /api/preview?key=...`: a link preview for a site on the map (title, description, picture and icon from its page's `<head>`). It only reads addresses already in the graph, and each preview is cached at the edge for a day. |
 | `api/crawl.js` | `GET /api/crawl`: the daily crawl. It refreshes every site, finds new ones through their links, and drops sites whose file is gone. |
@@ -65,16 +72,18 @@ To test against sites on your own machine, start the preview with `ALLOW_PRIVATE
 
 ## Staying within the free plan
 
-- **Reading the graph** costs one Blob read at most every 10 minutes per edge region, because the edge cache serves everyone else. Whoever has just added a site gets a fresh copy for 15 minutes.
+- **Reading the graph** fetches `graph.json` from Blob at most every 30 seconds per edge region, because the edge cache serves everyone else; after the first read it skips the storage lookup, so it counts as data transfer rather than an operation. Sites anyone adds show up for everyone within about a minute, and open maps check for new sites every minute and a half.
 - **Adding a site** costs 2 Blob writes, and **the daily crawl** about 2. Hobby includes 2,000 writes a month, so on the order of 900 additions a month.
 - **Previews** cost one Blob read at most every 10 minutes per server instance, to check that a site is on the map. Each preview is then cached at the edge for a day.
-- **The crawl** runs once a day, which is the most often Hobby allows, and Vercel picks a time within the scheduled hour. It reads up to 5,000 sites in 4 minutes. Sites it doesn't reach in time keep their last list until the next run.
+- **The crawl** runs once a day, which is the most often Hobby allows, and Vercel picks a time within the scheduled hour. It reads up to 5,000 sites in 4 minutes, plus each listed site's home page for its language and feed. Sites it doesn't reach in time keep their last list until the next run. It records when each site and link first appeared, and marks link targets that don't answer at all; the map hides links to them after two crawls in a row.
 - Vercel's Hobby plan is for personal, non-commercial use.
 
 ## Known limits
 
 - **Bucketed lists** (`Buckets:` in the spec) aren't read yet. A site that splits a very long list into buckets shows only the favourites in its main `webgraph.txt`.
 - **Vercel is moving Cron Jobs to a newer feature, Vercel Schedules.** The `crons` entry in `vercel.json` still works, but may need moving later.
+- **History starts when this version first crawls.** Sites already on the map before then all appear at once, on the date of that crawl.
+- **Trust on a small graph.** On a tiny graph every site carries a lot of trust, so one site that lists a ring of fake sites can bring part of the ring into view. The effect shrinks as the graph grows: on a test web of 600 sites, a ring of 1,000 fakes behind one link showed one fake or none.
 - **One shared graph file.** Two people adding sites at the same moment are handled with conditional writes and retries, which is fine at this scale. Past tens of thousands of sites, split the graph into several files.
 
 ## Credits

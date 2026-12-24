@@ -15,9 +15,9 @@ body.mapping{height:100svh;overflow:hidden;overscroll-behavior:none}
 .key-head:hover .key-sign{color:var(--signal)}
 .key-sign::before{content:"−";color:var(--mute);font-size:14px}
 .key-head[aria-expanded="false"] .key-sign::before{content:"+"}
-.key-body{padding:2px 12px 12px;border-top:1px solid var(--rule);display:grid;gap:12px}
+.key-body{padding:10px 12px 12px;border-top:1px solid var(--rule);display:grid;gap:12px;max-height:calc(100svh - 150px);overflow:auto;scrollbar-width:thin}
 .key-head[aria-expanded="false"]+.key-body{display:none}
-.legend{display:grid;gap:4px;padding-top:10px;font-size:11px;color:var(--mute)}
+.legend{display:grid;gap:4px;padding-top:8px;font-size:11px;color:var(--mute)}
 .legend li{display:flex;align-items:center;gap:8px}
 .legend svg{flex:none}
 .how{display:grid;gap:2px;font-size:11px;color:var(--mute)}
@@ -87,9 +87,11 @@ body.mapping{height:100svh;overflow:hidden;overscroll-behavior:none}
   .top{padding:10px 12px}
   .top nav{gap:8px}
   .hide-s{display:none!important}
-  .key{left:10px;bottom:10px;width:min(340px,calc(100vw - 20px))}
-  .tools{right:10px;bottom:10px}
-  .tools input{width:132px}
+  .key{left:10px;right:10px;bottom:56px;width:auto}
+  .key-body{max-height:calc(100svh - 190px)}
+  .tools{left:10px;right:10px;bottom:10px}
+  .tools input{flex:1;width:auto;min-width:0}
+  .show-s{display:flex!important}
   .tools #zoom-in,.tools #zoom-out{display:none}
   .key:has(.key-head[aria-expanded="true"])~.tools{opacity:0;pointer-events:none}
   .panel{top:auto;left:0;right:0;bottom:0;width:auto;max-height:64svh;border-width:1px 0 0;transform:translateY(100%)}
@@ -103,4 +105,75 @@ body.mapping{height:100svh;overflow:hidden;overscroll-behavior:none}
   .walk{position:sticky;bottom:0;z-index:1;margin:10px 0 0;padding-top:8px!important;padding-bottom:10px!important;background:var(--deep);border-top:1px solid var(--rule)}
 }
 @media (hover:none){.btn kbd{display:none}}
+.show-s{display:none}
 #stats{display:flex;flex-wrap:wrap;gap:2px 1.1em}
+
+#stats .on{color:var(--signal)}
+
+/* The view: point of view, reach and filters */
+.view{display:grid;gap:8px;font-size:11px}
+.field{display:grid;grid-template-columns:6.5em minmax(0,1fr);align-items:center;gap:8px}
+.field>label,.field>span{color:var(--mute)}
+.field input,.field select{min-height:30px;font-size:11px;padding:0 8px;width:100%}
+select{min-height:30px;padding:0 8px;border:1px solid var(--rule);background:var(--void);color:var(--ink);border-radius:0;font:inherit;font-size:11px}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--rule)}
+.seg label{position:relative;display:grid;place-items:center;min-height:28px;cursor:pointer;color:var(--mute)}
+.seg label+label{border-left:1px solid var(--rule)}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg input:checked+span{color:#fff}
+.seg label:has(input:checked){background:var(--link)}
+.seg label:has(input:focus-visible){outline:2px solid var(--signal);outline-offset:1px}
+.check{display:flex;align-items:center;gap:8px;min-height:24px;color:var(--ink);cursor:pointer}
+.check input{accent-color:var(--link);width:14px;height:14px;margin:0}
+.lens-note{color:var(--faint);min-height:0}
+.lens-note:empty{display:none}
+.tags{display:flex;flex-wrap:wrap;gap:4px}
+.tag-b{all:unset;cursor:pointer;padding:1px 6px;border:1px solid var(--rule);color:var(--mute);font-size:11px;line-height:1.6}
+.tag-b:hover{color:var(--ink);border-color:var(--signal)}
+.tag-b[aria-pressed="true"]{background:var(--link);border-color:var(--link);color:#fff}
+.tag-b:focus-visible{outline:2px solid var(--signal);outline-offset:1px}
+.view-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--signal)}
+.view-foot .br{min-height:24px;font-size:11px}
+.legend-box{border-top:1px solid var(--rule);padding-top:8px;font-size:11px}
+.legend-box summary{cursor:pointer;color:var(--mute);list-style:none}
+.legend-box summary::before{content:"+ ";color:var(--faint)}
+.legend-box[open] summary::before{content:"− "}
+.legend-box .how{margin-top:10px}
+.legend-box .key-foot{margin-top:10px}
+
+/* History: a play button and a scrubber */
+.history{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;width:min(560px,calc(100vw - 32px));padding:8px;background:var(--glass);border:1px solid var(--rule);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.history input[type=range]{flex:1;min-width:0;accent-color:var(--link)}
+.history output{min-width:9.5em;font-size:11px;color:var(--mute);text-align:right}
+.history .btn{min-height:30px;padding:0 10px;font-size:11px}
+.history-open .toast{bottom:124px}
+#h-open[aria-pressed="true"]{border-color:var(--signal);color:var(--signal)}
+
+/* Panel extras */
+.tagline{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:12px;font-size:11px}
+.tags-in{color:var(--signal)}
+.code pre{margin:0;padding:10px 12px 12px;font:inherit;font-size:11px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.code .path{align-items:center}
+.copy{all:unset;cursor:pointer;color:var(--signal);font-size:11px}
+.copy:hover{color:var(--ink)}
+.copy:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+.add .file{margin:12px 0 0}
+.add .steps+.file{margin-top:10px}
+.add .file+.steps{margin-top:16px}
+.mylist .field{grid-template-columns:minmax(0,1fr);gap:4px;margin-top:12px}
+.mylist .field label{font-size:11px;color:var(--mute)}
+.items{display:grid;gap:14px;margin:18px 0 14px}
+.item{display:grid;gap:6px;padding-top:12px;border-top:1px solid var(--rule)}
+.item-head{display:flex;align-items:baseline;gap:10px;font-size:12px}
+.item-head .g{color:var(--faint);font-size:11px;overflow-wrap:anywhere}
+.item-head .rm{margin-left:auto;font-size:11px;color:var(--mute)}
+.item input{min-height:32px;font-size:11px}
+.suggest{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:11px}
+.mylist .row{margin-bottom:14px}
+
+@media (max-width:720px){
+  .history{bottom:102px;width:calc(100vw - 20px)}
+  .history-open .toast{bottom:auto}
+  .history output{min-width:7em}
+  .key:has(.key-head[aria-expanded="true"])~.history{display:none}
+}

@@ -5,9 +5,10 @@ import http from 'node:http';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { homeOf, keyOf, fileOf, parseList, analyse } from '../public/assets/webgraph.js';
+import { homeOf, keyOf, fileOf, parseList, analyse, splitTags } from '../public/assets/webgraph.js';
 import { parseRobots, robotsAllow, resetRobots } from '../lib/net.js';
-import { readSite, crawl, merge } from '../lib/crawl.js';
+import { readSite, crawl, merge, carry } from '../lib/crawl.js';
+import { vouched, hopsFrom } from '../public/assets/trust.js';
 import { parsePreview } from '../lib/preview.js';
 
 process.env.WEBGRAPHS_STORE = 'local';
@@ -295,3 +296,61 @@ test('the preview function reads only sites on the map', async () => {
   assert.equal(res.headers.get('cache-control'), 'no-store');
   assert.equal((await preview.fetch(new Request('http://x/api/preview'))).status, 400);
 });
+
+// ---- tags, dates, trust ------------------------------------------------------------------------
+test('tags on links, and suggested tags', () => {
+  const text = '# Moss\nTags: #philosophy, writing #Essays\n\n- [Fern](https://fern.example/#top): soil notes, slowly #gardens #Writing\n- [Lamp](https://lamp.example/shop.html): best of 2024 #2 #lights\n- [Kiln](https://kiln.example/): my #1 pick\n';
+  const list = parseList(text, 'https://moss.example/');
+  assert.deepEqual(list.suggests, ['philosophy', 'writing', 'essays']);
+  assert.deepEqual(list.links.map(l => [l.key, l.why, l.tags]), [
+    ['fern.example', 'soil notes, slowly', ['gardens', 'writing']],
+    ['lamp.example/shop.html', 'best of 2024 #2', ['lights']],
+    ['kiln.example', 'my #1 pick', undefined]
+  ], 'only tags at the end of a line count, and a tag starts with a letter');
+  assert.equal(list.links[1].url, 'https://lamp.example/shop.html', 'link addresses stay as written');
+  assert.equal(list.links[0].url, 'https://fern.example/', 'without the #fragment');
+  assert.deepEqual(splitTags('#a #b'), { why: '', tags: ['a', 'b'] });
+});
+
+test('dates the explorer sees for itself', () => {
+  const link = (key, why = '') => ({ key, why });
+  const first = carry(null, { key: 'a', seen: '2026-01-01T00:00:00Z', links: [link('b')] });
+  assert.equal(first.added, '2026-01-01T00:00:00Z');
+  assert.equal(first.links[0].since, '2026-01-01T00:00:00Z');
+  const same = carry(first, { key: 'a', seen: '2026-02-01T00:00:00Z', links: [link('b')] });
+  assert.equal(same.added, '2026-01-01T00:00:00Z');
+  assert.equal(same.changed, '2026-01-01T00:00:00Z', 'an unchanged list keeps its date');
+  const grown = carry(same, { key: 'a', seen: '2026-03-01T00:00:00Z', links: [link('b'), link('c')] });
+  assert.equal(grown.changed, '2026-03-01T00:00:00Z');
+  assert.deepEqual(grown.links.map(l => l.since), ['2026-01-01T00:00:00Z', '2026-03-01T00:00:00Z'], 'each link keeps the date it first appeared');
+  const merged = merge({ sites: [grown], down: { x: { count: 1 } } }, [{ key: 'a', seen: '2026-04-01T00:00:00Z', links: [link('c')] }]);
+  assert.equal(merged.sites[0].links[0].since, '2026-03-01T00:00:00Z');
+  assert.deepEqual(merged.down, { x: { count: 1 } }, 'merging keeps the rest of the graph');
+});
+
+test('a ring of fake sites stays hidden unless trusted sites link to it', () => {
+  const site = (key, ...to) => ({ key, links: to.map(k => ({ key: k })) });
+  const honest = [site('lens', 'a', 'b'), site('a', 'lens', 'b', 'c'), site('b', 'a', 'lens'), site('c', 'a', 'd'), site('d', 'c')];
+  const ring = Array.from({ length: 300 }, (_, i) => site(`bad${i}`, ...[1, 2, 3, 4].map(d => `bad${(i + d) % 300}`)));
+  const shown = sites => [...vouched(sites, 'lens').keep];
+  assert.deepEqual(shown(honest).sort(), ['a', 'b', 'c', 'd', 'lens']);
+  assert.equal(shown([...honest, ...ring]).filter(k => k.startsWith('bad')).length, 0, 'no way in, nothing shown');
+  assert.equal(hopsFrom(honest, 'lens').get('d'), 3);
+});
+
+test('previews read the language and the feed', async () => {
+  const { parsePreview } = await import('../lib/preview.js');
+  const p = parsePreview('<html lang="fr-CA"><head><title>Moss</title><link rel="alternate" type="application/rss+xml" href="/feed.xml"></head></html>', 'https://moss.example/');
+  assert.equal(p.lang, 'fr');
+  assert.equal(p.feed, 'https://moss.example/feed.xml');
+});
+
+test('links to sites that stop answering are marked', async () => {
+  resetRobots();
+  serve('kiln', '/webgraph.txt', 200, 'text/plain', list('Kiln', 'moss') + '- [Gone](http://nowhere.invalid/): it was lovely\n');
+  const once = await crawl({ seeds: [url('kiln')], previous: { sites: [] }, deadline: Date.now() + 20_000 });
+  assert.equal(once.graph.down['nowhere.invalid']?.count, 1);
+  const twice = await crawl({ seeds: [url('kiln')], previous: once.graph, deadline: Date.now() + 20_000 });
+  assert.equal(twice.graph.down['nowhere.invalid']?.count, 2, 'explorers hide it after two crawls in a row');
+});
+

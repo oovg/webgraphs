@@ -20,7 +20,7 @@
     <a class="br" href="/">map</a>
     <a class="br" href="/about" aria-current="page">about</a>
     <a class="br" href="/spec">spec</a>
-    <button class="br" type="button" id="theme">light</button>
+    <button class="br" type="button" id="theme" data-theme-toggle>light</button>
   </nav>
 </header>
 
@@ -75,7 +75,7 @@
     <h2 class="wide" id="h-why">Why it works</h2>
     <dl>
       <div><dt>No one in charge</dt><dd>There's no ringleader, server or sign-up. Each site keeps its own list, and the map is what the lists add up to.</dd></div>
-      <div><dt>Every link has a reason</dt><dd>A link comes with a line from a person saying why it's worth your time.</dd></div>
+      <div><dt>Every link has a reason</dt><dd>A link comes with a line from a person saying why it's worth your time, and tags that say what it's about. A site's topics come from the people who list it, not from the site itself.</dd></div>
       <div><dt>Mutual links mean something</dt><dd>Two sites that list each other vouch for each other. Sites that all list each other form neighbourhoods.</dd></div>
       <div><dt>You can list anyone</dt><dd>Link to any site, whether or not it has a webgraph.txt. It shows on the map as an outline until it publishes one.</dd></div>
       <div><dt>People and programs read the same file</dt><dd>It's plain text: readable in a browser, simple to parse, and easy for crawlers and agents to follow.</dd></div>
@@ -86,10 +86,11 @@
   <section class="join" aria-labelledby="h-join">
     <h2 class="wide" id="h-join">Join in three steps</h2>
     <ol class="steps">
-      <li><span class="n wide">1</span><div><h3>Write your list</h3><p>One line per site, with why you'd send people there. Start from the template.</p><a href="/template/webgraph.txt" download="webgraph.txt">Download the template</a></div></li>
+      <li><span class="n wide">1</span><div><h3>Write your list</h3><p>One line per site, with why you'd send people there and tags if you like. Copy the template below, or collect sites on the map with “+ list”.</p></div></li>
       <li><span class="n wide">2</span><div><h3>Publish it</h3><p>Put it at your site's address as <code>/webgraph.txt</code>, next to your home page, and open that address to check it shows as plain text.</p><a href="/spec#if-your-site-uses-a-builder">Where it goes if you use a builder</a></div></li>
       <li><span class="n wide">3</span><div><h3>Ask for links back</h3><p>Tell the sites you listed, so they can list you too. Then add your site to the map.</p><a href="/">Open the map</a></div></li>
     </ol>
+    <div class="file code" data-src="/template/webgraph.txt"><div class="path"><span>webgraph.txt</span></div><pre class="lines"></pre></div>
   </section>
 </main>
 

@@ -1,7 +1,9 @@
 # Your site's name
 > One line about what your site is.
+Tags: #your #topics
 
-- [A site you vouch for](https://a-site-you-love.example/): why you'd send people there, in one line
-- [Another site](https://another-site.example/): what makes it worth a visit
+- [Ven Gist](https://vengi.st/): wrote Toward a Nomad Web, the essay webgraphs grew from #philosophy #networks
+- [The Open Machine](https://theopenmachine.net/): the cultural research studio helping build webgraphs #open-source #community
+- [EUROPa](https://foldoc.org/europa.html): the first webring, started in 1994 and still online #history #webrings
 
 Part of a webgraph: https://webgraphs.net/

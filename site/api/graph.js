@@ -1,5 +1,5 @@
-// GET /api/graph: the whole graph as JSON. Cached at the edge for 10 minutes;
-// the explorer asks for a fresh copy (?fresh=...) right after someone adds a site.
+// GET /api/graph: the whole graph as JSON. Cached at the edge for 30 seconds, so a site added
+// by anyone shows up for everyone within about a minute.
 // Open to everyone (CORS *), so other explorers can use the same data.
 import { store } from '../lib/store.js';
 
@@ -15,7 +15,7 @@ export default {
     return new Response(JSON.stringify(graph), {
       headers: {
         'content-type': 'application/json; charset=utf-8',
-        'cache-control': 'public, max-age=60, s-maxage=600, stale-while-revalidate=86400',
+        'cache-control': 'public, max-age=0, s-maxage=30, stale-while-revalidate=30',
         'access-control-allow-origin': '*'
       }
     });

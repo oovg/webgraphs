@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Webgraphs</title>
 <meta name="description" content="A map of sites that vouch for each other. Each site publishes a hand-picked list in a webgraph.txt; walk the links between them, or add your own.">
+<!-- The site whose point of view the map starts from. Other explorers can change this. -->
+<meta name="webgraphs-lens" content="webgraphs.net">
 <meta name="theme-color" content="#02031a">
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('webgraphs-theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark')}catch(e){}</script>
 <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
@@ -22,40 +24,97 @@
   <nav aria-label="Site">
     <a class="br" href="/about">about</a>
     <a class="br hide-s" href="/spec">spec</a>
+    <button class="br" type="button" id="list-open" aria-controls="panel">list<span id="list-count"></span></button>
     <button class="br" type="button" id="add-open" aria-controls="panel">+ add<span class="hide-s">&nbsp;your site</span></button>
-    <button class="br" type="button" id="theme">light</button>
+    <button class="br hide-s" type="button" id="theme" data-theme-toggle>light</button>
   </nav>
 </header>
 
 <p class="note" id="note" hidden></p>
 
-<section class="key" id="key" aria-label="Map key">
+<section class="key" id="key" aria-label="View">
   <button class="key-head" type="button" id="key-toggle" aria-expanded="true" aria-controls="key-body">
     <span id="stats">Reading the graph</span><span class="key-sign" aria-hidden="true"></span>
   </button>
   <div class="key-body" id="key-body">
-    <ul class="legend">
-      <li><svg width="22" height="12" aria-hidden="true"><rect x="5" y="1" width="10" height="10" fill="#ff6a2b"/></svg>a site with a webgraph.txt, coloured by neighbourhood</li>
-      <li><svg width="22" height="12" aria-hidden="true"><rect x="5.5" y="1.5" width="9" height="9" fill="none" style="stroke:var(--guest)"/></svg>a site it links to that has none yet</li>
-      <li><svg width="22" height="12" aria-hidden="true"><line x1="0" y1="6" x2="22" y2="6" style="stroke:var(--signal)" stroke-width="1.5"/></svg>mutual: they list each other</li>
-      <li><svg width="22" height="12" aria-hidden="true"><line x1="0" y1="6" x2="22" y2="6" style="stroke:var(--signal)" stroke-dasharray="3 3"/></svg>one-way</li>
-    </ul>
-    <ul class="how">
-      <li><span>click</span>open a site</li>
-      <li><span>drag</span>move a site, or the map</li>
-      <li><span>scroll</span>zoom in to see the sites</li>
-      <li><span>open space</span>start over</li>
-      <li><span>n f b</span>walk nearby, further, back</li>
-      <li><span>r /</span>random site, find</li>
-    </ul>
-    <p class="key-foot"><span id="crawled"></span> <a href="/api/graph">graph as JSON</a></p>
+    <form class="view" id="view" autocomplete="off">
+      <div class="field">
+        <label for="lens">seen from</label>
+        <input type="search" id="lens" list="sites" placeholder="any site, or everything" spellcheck="false">
+      </div>
+      <div class="field">
+        <span id="reach-label">trust reaches</span>
+        <div class="seg" role="radiogroup" aria-labelledby="reach-label">
+          <label><input type="radio" name="reach" value="near"><span>near</span></label>
+          <label><input type="radio" name="reach" value="wide" checked><span>wide</span></label>
+          <label><input type="radio" name="reach" value="far"><span>far</span></label>
+          <label><input type="radio" name="reach" value="all"><span>all</span></label>
+        </div>
+      </div>
+      <p class="lens-note" id="lens-note"></p>
+      <div class="field">
+        <label for="f-hops">within</label>
+        <select id="f-hops">
+          <option value="0">any number of links</option>
+          <option value="1">1 link</option>
+          <option value="2">2 links</option>
+          <option value="3">3 links</option>
+          <option value="4">4 links</option>
+        </select>
+      </div>
+      <label class="check"><input type="checkbox" id="f-oneway"> hide one-way links</label>
+      <label class="check"><input type="checkbox" id="f-gems"> hidden gems: listed by one site</label>
+      <label class="check"><input type="checkbox" id="f-bridges"> bridges between neighbourhoods</label>
+      <label class="check"><input type="checkbox" id="f-feed"> has a feed you can follow</label>
+      <div class="field">
+        <label for="f-lang">language</label>
+        <select id="f-lang"><option value="">any</option></select>
+      </div>
+      <div class="field">
+        <label for="f-why">reasons</label>
+        <input type="search" id="f-why" placeholder="words people used" spellcheck="false">
+      </div>
+      <div class="field" id="f-tags-wrap" hidden>
+        <span id="tags-label">topics</span>
+        <div class="tags" id="f-tags" role="group" aria-labelledby="tags-label"></div>
+      </div>
+      <p class="view-foot"><span id="shown"></span><button class="br" type="button" id="f-clear">clear</button></p>
+    </form>
+    <details class="legend-box">
+      <summary>key and controls</summary>
+      <ul class="legend">
+        <li><svg width="22" height="12" aria-hidden="true"><rect x="5" y="1" width="10" height="10" fill="#ff6a2b"/></svg>a site with a webgraph.txt, coloured by neighbourhood</li>
+        <li><svg width="22" height="12" aria-hidden="true"><rect x="5.5" y="1.5" width="9" height="9" fill="none" style="stroke:var(--guest)"/></svg>a site it links to that has none yet</li>
+        <li><svg width="22" height="12" aria-hidden="true"><line x1="0" y1="6" x2="22" y2="6" style="stroke:var(--signal)" stroke-width="1.5"/></svg>mutual: they list each other</li>
+        <li><svg width="22" height="12" aria-hidden="true"><line x1="0" y1="6" x2="22" y2="6" style="stroke:var(--signal)" stroke-dasharray="3 3"/></svg>one-way</li>
+      </ul>
+      <ul class="how">
+        <li><span>click</span>open a site</li>
+        <li><span>drag</span>move a site, or the map</li>
+        <li><span>scroll</span>zoom in to see the sites</li>
+        <li><span>open space</span>start over</li>
+        <li><span>n f b</span>walk nearby, further, back</li>
+        <li><span>r /</span>random site, find</li>
+      </ul>
+      <p class="key-foot"><span id="crawled"></span> <a href="/api/graph">graph as JSON</a></p>
+      <p class="key-foot show-s"><span>theme</span><button class="br" type="button" data-theme-toggle>light</button></p>
+    </details>
   </div>
 </section>
+
+<div class="history" id="history" hidden>
+  <button class="btn" type="button" id="h-play">play</button>
+  <label class="sr" for="h-range">Show the graph as it was on</label>
+  <input type="range" id="h-range" min="0" max="1000" value="1000" step="1">
+  <output id="h-date" for="h-range"></output>
+  <button class="btn" type="button" id="h-close" aria-label="Close history and go back to today">close</button>
+</div>
 
 <div class="tools">
   <label class="sr" for="find">Find a site</label>
   <input type="search" id="find" list="sites" placeholder="find a site  /" autocomplete="off" spellcheck="false">
   <datalist id="sites"></datalist>
+  <button class="btn" id="h-open" type="button" aria-controls="history">history</button>
   <button class="btn sq" id="zoom-out" type="button" aria-label="Zoom out">−</button>
   <button class="btn sq" id="zoom-in" type="button" aria-label="Zoom in">+</button>
   <button class="btn" id="zoom-fit" type="button">fit</button>
@@ -72,7 +131,10 @@
   <div class="add">
     <h2 class="wide">Add your site</h2>
     <ol class="steps">
-      <li><span>1</span><div>Write a list of sites you vouch for, with a reason for each. <a href="/template/webgraph.txt" download="webgraph.txt">Download the template</a>.</div></li>
+      <li><span>1</span><div>Write a list of sites you vouch for, with a reason for each and tags if you like. Start from this:</div></li>
+    </ol>
+    <div class="file code" data-src="/template/webgraph.txt"><div class="path"><span>webgraph.txt</span></div><pre class="lines"></pre></div>
+    <ol class="steps" start="2">
       <li><span>2</span><div>Publish it at your site's address, as <code>/webgraph.txt</code>. Using a builder like Next.js? <a href="/spec#if-your-site-uses-a-builder">Here's which folder it goes in</a>.</div></li>
       <li><span>3</span><div>Ask the sites you listed to list you back, then add your address here.</div></li>
     </ol>
@@ -84,8 +146,8 @@
       </div>
       <p class="msg" id="add-msg" aria-live="polite"></p>
     </form>
+    <p class="fine">Tags go at the end of a line, like <code>#writing</code>, and describe the site you're linking to. The <code>Tags:</code> line suggests how others might tag you; the map only uses the tags others give you.</p>
     <p class="fine">The explorer reads your webgraph.txt and the files of the sites you list, then re-reads them once a day. It keeps the address and the list, nothing about you. Delete the file and your site leaves the map at the next crawl. To keep only this explorer out, block WebgraphsExplorer in your robots.txt.</p>
-    <p class="fine">Site previews come from each page's title, description and share image, the tags chat apps use for link previews. Pictures load from the site itself.</p>
   </div>
 </template>
 

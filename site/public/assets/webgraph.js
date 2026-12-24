@@ -31,13 +31,34 @@ export function keyOf(address) {
 export const fileOf = address => new URL('webgraph.txt', homeOf(address)).href;
 
 const LINE = /^[ \t]*[-*][ \t]+\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)[ \t]*[:\u2013\u2014-]?[ \t]*(.*)$/gm;
+const TAG = /#(\p{L}[\p{L}\p{N}_-]{0,31})/gu;
+const TAGS_AT_END = /(?:^|\s)((?:#\p{L}[\p{L}\p{N}_-]{0,31}\s*)+)$/u;
+const MAX_TAGS = 8;
 
-// Read a webgraph.txt: its title, description and links.
+// Tags at the end of a link's line describe the linked site, in the curator's words:
+// "- [Fern](https://fern.example/): soil notes #gardens #writing". A # anywhere else is just text.
+export function splitTags(text) {
+  const m = String(text || '').match(TAGS_AT_END);
+  if (!m) return { why: String(text || '').trim(), tags: [] };
+  const tags = [...new Set([...m[1].matchAll(TAG)].map(t => t[1].toLowerCase()))].slice(0, MAX_TAGS);
+  return { why: text.slice(0, m.index).trim(), tags };
+}
+
+// A link's address as written, without a #fragment.
+function cleanUrl(address) {
+  const url = new URL(address);
+  url.hash = '';
+  return url.href;
+}
+
+// Read a webgraph.txt: its title, description, suggested tags and links.
 export function parseList(text, home) {
   const self = home ? keyOf(home) : '';
   const name = ((text.match(/^#[ \t]+(.+)$/m) || [])[1] || '').trim();
   const about = ((text.match(/^>[ \t]?(.+)$/m) || [])[1] || '').trim();
   const buckets = Number((text.match(/^Buckets:[ \t]*([1-3])[ \t]*$/im) || [])[1] || 0);
+  // "Tags:" suggests how others might tag this site. Explorers don't use it to label the site.
+  const suggests = [...new Set([...((text.match(/^Tags:[ \t]*(.+)$/im) || [])[1] || '').matchAll(/#?(\p{L}[\p{L}\p{N}_-]{0,31})/gu)].map(t => t[1].toLowerCase()))].slice(0, 12);
   const links = [];
   const seen = new Set();
   for (const [, linkName, url, why] of text.matchAll(LINE)) {
@@ -46,10 +67,11 @@ export function parseList(text, home) {
     const key = keyOf(linkHome);
     if (!key || key === self || seen.has(key)) continue;
     seen.add(key);
-    links.push({ name: linkName.trim().slice(0, 80), url: linkHome, key, why: why.trim().slice(0, 280) });
+    const said = splitTags(why);
+    links.push({ name: linkName.trim().slice(0, 80), url: cleanUrl(url), key, why: said.why.slice(0, 280), ...(said.tags.length ? { tags: said.tags } : {}) });
     if (links.length >= MAX_LINKS) break;
   }
-  return { name: name.slice(0, 80), about: about.slice(0, 280), links, buckets };
+  return { name: name.slice(0, 80), about: about.slice(0, 280), links, buckets, suggests };
 }
 
 // Work out mutual links, incoming links and neighbourhoods for a set of sites.

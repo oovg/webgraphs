@@ -1,7 +1,9 @@
 # Webgraphs
 > P2P curation and discovery for the open web
+Tags: #webgraphs #curation #small-web
 
-- [the Open Machine](https://theopenmachine.net): Philosophical Cultural Research Studio
-- [Ven Gist](https://vengi.st): Nomad Philosopher of Systems
+- [the Open Machine](https://theopenmachine.net): Philosophical Cultural Research Studio #open-source #community
+- [Ven Gist](https://vengi.st): Nomad Philosopher of Systems #philosophy #networks
+- [EUROPa](https://foldoc.org/europa.html): the first webring, started by Denis Howe in 1994 #history #webrings
 
 Part of a webgraph: https://webgraphs.net/

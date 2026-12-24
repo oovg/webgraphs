@@ -1,6 +1,7 @@
 // The playground: a small webgraph with your site in the middle. Your list is a real
 // webgraph.txt, read with the same rules the map uses (parseList and analyse from webgraph.js).
 import { parseList, analyse } from './webgraph.js';
+import { fillCode } from './ui.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const LONE = 'var(--lone)';   // other colours come from about.css, so they follow the theme
@@ -265,3 +266,4 @@ $('pg-reset').addEventListener('click', () => {
 });
 
 update();
+fillCode();

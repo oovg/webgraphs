@@ -34,7 +34,7 @@ async function run() {
     for (const site of current.sites) {
       if (!fresh.has(site.key) && !dropped.has(site.key) && Date.parse(site.seen) >= started) fresh.set(site.key, site);
     }
-    return { generated: new Date().toISOString(), sites: [...fresh.values()] };
+    return { generated: new Date().toISOString(), sites: [...fresh.values()], down: graph.down };
   });
   await data.removeSeeds(dropped);
 
